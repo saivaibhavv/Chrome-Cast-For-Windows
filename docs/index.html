@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chromecast Audio for Windows: cast all PC audio to Google Cast speakers</title>
+<meta name="description" content="Free, open-source Windows app that casts all of your PC's audio, from any app, to Chromecast, Google Home and Nest speakers with about 0.2 s delay. x64 and ARM64. Installer, MSI and portable.">
+<meta name="keywords" content="cast PC audio to Chromecast, Windows system audio to Google Home, Nest speaker PC audio, Chromecast audio Windows 11, stream desktop audio to Google Cast, Spotify desktop to Chromecast, Windows on ARM Chromecast">
+<meta name="author" content="Vaibhav Dewangan, PiCode Development">
+<link rel="canonical" href="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#1a73e8">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Chromecast Audio for Windows">
+<meta property="og:title" content="Chromecast Audio for Windows: cast all PC audio to Google Cast speakers">
+<meta property="og:description" content="Play everything on your Windows PC through your Chromecast, Google Home or Nest speaker with about 0.2 s delay. Free and open source.">
+<meta property="og:url" content="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/">
+<meta property="og:image" content="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Chromecast Audio for Windows">
+<meta name="twitter:description" content="Cast all your PC audio to Google Cast speakers with about 0.2 s delay. Free, x64 and ARM64.">
+<meta name="twitter:image" content="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/social-preview.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Chromecast Audio for Windows",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Windows 10, Windows 11 (x64, ARM64)",
+  "description": "Casts all Windows audio to Google Cast speakers using native Cast audio mirroring with about 0.2 s delay.",
+  "softwareVersion": "1.1.0",
+  "license": "https://opensource.org/licenses/MIT",
+  "downloadUrl": "https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest",
+  "screenshot": "https://saivaibhavv.github.io/Chrome-Cast-For-Windows/screenshot.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "Vaibhav Dewangan" },
+  "publisher": { "@type": "Organization", "name": "PiCode Development", "url": "https://utilokit.com" }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "How do I cast my whole Windows PC's sound to a Google Home or Nest speaker?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Install Chromecast Audio for Windows, choose your speaker and click Start casting. Everything your PC plays then comes out of the speaker." } },
+    { "@type": "Question", "name": "Can I play the Spotify desktop app on a Chromecast from Windows?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. The app casts the output of Windows itself, so Spotify, games, video players and every other app work." } },
+    { "@type": "Question", "name": "How much delay is there?",
+      "acceptedAnswer": { "@type": "Answer", "text": "About 0.1 to 0.4 seconds depending on the Delay setting. It uses the same native Cast audio mirroring as Chrome's Cast tab." } },
+    { "@type": "Question", "name": "Does it work on Windows on ARM?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs." } },
+    { "@type": "Question", "name": "Is it free?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. It is free and open source under the MIT license, with no account and no telemetry." } }
+  ]
+}
+</script>
+<style>
+  :root { --bg:#0f1730; --card:#16213f; --text:#e8ecf7; --muted:#a8b2cc; --accent:#4f8cff; --accent2:#7c4dff; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fc; --card:#ffffff; --text:#14213d; --muted:#52607a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
+  a { color:var(--accent); }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 24px; }
+  header.hero { padding:64px 0 40px; display:grid; grid-template-columns:1.1fr 1fr; gap:40px; align-items:center; }
+  .hero h1 { font-size:clamp(32px,5vw,52px); line-height:1.1; margin:12px 0 16px; }
+  .hero p.lead { font-size:19px; color:var(--muted); margin:0 0 28px; }
+  .hero img.shot { width:100%; border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  .badge { display:inline-flex; gap:8px; align-items:center; font-size:14px; color:var(--muted); }
+  .badge img { width:40px; height:40px; }
+  .btn { display:inline-block; padding:14px 22px; border-radius:10px; font-weight:600; text-decoration:none; margin:0 10px 10px 0; }
+  .btn.primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; }
+  .btn.ghost { border:1px solid var(--muted); color:var(--text); }
+  section { padding:40px 0; }
+  h2 { font-size:28px; margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+  .card { background:var(--card); border-radius:14px; padding:20px; }
+  .card h3 { margin:0 0 6px; font-size:17px; }
+  .card p { margin:0; color:var(--muted); font-size:15px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:14px; overflow:hidden; }
+  th, td { padding:12px 14px; text-align:left; border-bottom:1px solid rgba(128,128,128,.2); font-size:15px; }
+  details { background:var(--card); border-radius:12px; padding:14px 18px; margin-bottom:10px; }
+  summary { cursor:pointer; font-weight:600; }
+  footer { padding:40px 0 60px; color:var(--muted); font-size:14px; }
+  @media (max-width:800px) { header.hero { grid-template-columns:1fr; padding-top:40px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <span class="badge"><img src="icon.png" alt="">Free · Open source · Windows 10 &amp; 11 · x64 &amp; ARM64</span>
+      <h1>Cast all your PC audio to your Google Cast speaker</h1>
+      <p class="lead">Chromecast Audio for Windows sends <strong>everything you hear on your PC</strong> (Spotify, games, movies, browsers, system sounds) to Chromecast, Google Home and Nest speakers, with about <strong>0.2&nbsp;seconds</strong> of delay.</p>
+      <a class="btn primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest">Download for Windows</a>
+      <a class="btn ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">View on GitHub</a>
+    </div>
+    <img class="shot" src="screenshot.png" width="533" height="586" alt="Chromecast Audio for Windows app window with speaker, quality and delay settings">
+  </header>
+
+  <section>
+    <h2>Features</h2>
+    <div class="grid">
+      <div class="card"><h3>🔊 Every app, not just a tab</h3><p>Captures Windows' own output, so desktop apps, games and system sounds all play on your speaker.</p></div>
+      <div class="card"><h3>⚡ About 0.2 s delay</h3><p>Uses native Google Cast audio mirroring (the same method as Chrome's Cast tab), not slow HTTP streaming.</p></div>
+      <div class="card"><h3>🖥️ Lives in the tray</h3><p>Start/stop, switch speaker and set the volume from the taskbar tray. It can start with Windows.</p></div>
+      <div class="card"><h3>🔇 No echo</h3><p>Optionally mutes your PC while casting, and the speaker still gets full-quality audio.</p></div>
+      <div class="card"><h3>💻 x64 and ARM64</h3><p>Native builds for Intel/AMD PCs and Snapdragon / Copilot+ PCs. Installer, MSI or portable.</p></div>
+      <div class="card"><h3>🔒 Private</h3><p>No account and no telemetry. Audio stays on your local network, encrypted with AES-128.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Download</h2>
+    <table>
+      <tr><th>Your PC</th><th>Installer</th><th>MSI (IT / Intune)</th><th>Portable</th></tr>
+      <tr><td><strong>Windows x64</strong><br><small>Intel / AMD</small></td><td>setup.exe</td><td>.msi</td><td>portable.exe</td></tr>
+      <tr><td><strong>Windows on ARM</strong><br><small>Snapdragon / Copilot+</small></td><td>setup.exe</td><td>.msi</td><td>portable.exe</td></tr>
+    </table>
+    <p><a class="btn primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest">Get the latest release</a></p>
+  </section>
+
+  <section>
+    <h2>Frequently asked questions</h2>
+    <details><summary>How do I cast my whole Windows PC's sound to a Google Home or Nest speaker?</summary><p>Install the app, choose your speaker and click <em>Start casting</em>. Everything your PC plays then comes out of the speaker.</p></details>
+    <details><summary>Can I play the Spotify desktop app on a Chromecast from Windows?</summary><p>Yes. The app casts the output of Windows itself, so Spotify, games, video players and every other app work.</p></details>
+    <details><summary>How much delay is there?</summary><p>About 0.1–0.4 s depending on the <em>Delay</em> setting. That's unnoticeable for music, and choose 0.1 s for video.</p></details>
+    <details><summary>Which devices work?</summary><p>Google Cast devices that can receive Chrome tab casting: Google Home / Nest speakers and displays, Chromecast, Chromecast Audio, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in.</p></details>
+    <details><summary>Do I need Chrome or a Google account?</summary><p>No. The app talks to the speaker directly on your local network.</p></details>
+  </section>
+
+  <section>
+    <h2>More from PiCode Development · <a href="https://saivaibhavv.github.io/picode-apps/">see all apps</a></h2>
+    <div class="grid">
+      <div class="card"><h3>🧰 <a href="https://utilokit.com">UtiloKit</a></h3><p>200+ free online tools that run entirely in your browser: calculators, converters, formatters, PDF and image utilities. No uploads, no accounts, no watermarks. <a href="https://github.com/saivaibhavv/utilokit-tools">Source on GitHub</a>.</p></div>
+      <div class="card"><h3>✨ More apps coming</h3><p>Star <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">this project on GitHub</a> to hear about new releases.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    © 2026 PiCode Development · Created by Vaibhav Dewangan · <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/blob/main/LICENSE">MIT License</a><br>
+    Chromecast, Google Cast, Google Home and Google Nest are trademarks of Google LLC. This independent open-source project is not affiliated with or endorsed by Google.
+  </footer>
+</div>
+</body>
+</html>

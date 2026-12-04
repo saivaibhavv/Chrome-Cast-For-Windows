@@ -1,0 +1,63 @@
+"""Persistent settings stored in %APPDATA%\\ChromecastAudio\\settings.json."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from typing import Any
+
+from . import APP_ID
+
+DEFAULTS: dict[str, Any] = {
+    "speaker_uuid": None,      # last used speaker
+    "speaker_name": None,
+    "speaker_host": None,      # remembered IP: lets us find the speaker even if mDNS is blocked
+    "source": "",              # "" = Windows default output device, else device name
+    "bitrate": 192000,         # Opus bitrate
+    "delay_ms": 200,           # target playout delay negotiated with the speaker
+    "silence_pc": True,
+    "autostart": False,
+    "pc_muted_device": None,   # device name we muted; restored on next launch after a crash
+}
+
+
+def data_dir() -> str:
+    # CHROMECAST_AUDIO_HOME lets a second copy (e.g. for testing) keep its own settings.
+    path = os.environ.get("CHROMECAST_AUDIO_HOME") or os.path.join(
+        os.environ.get("APPDATA") or os.path.expanduser("~"), APP_ID)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+class Settings:
+    def __init__(self, path: str | None = None):
+        self.path = path or os.path.join(data_dir(), "settings.json")
+        self._lock = threading.Lock()
+        self._data = dict(DEFAULTS)
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                self._data.update({k: v for k, v in loaded.items() if k in DEFAULTS})
+        except (OSError, ValueError):
+            pass
+
+    def __getitem__(self, key: str) -> Any:
+        with self._lock:
+            return self._data[key]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            return self._data.get(key, default)
+
+    def update(self, **values: Any) -> None:
+        with self._lock:
+            self._data.update(values)
+            tmp = self.path + ".tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self._data, f, indent=2)
+                os.replace(tmp, self.path)
+            except OSError:
+                pass

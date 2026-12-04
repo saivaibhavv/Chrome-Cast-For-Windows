@@ -1,0 +1,195 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="Chromecast Audio for Windows icon">
+
+# Chromecast Audio for Windows
+
+**Cast all of your Windows PC's audio, from any app, to Chromecast, Google Home, Nest and other Google Cast speakers, with about 0.2 seconds of delay.**
+
+[![Latest release](https://img.shields.io/github/v/release/saivaibhavv/Chrome-Cast-For-Windows?label=download&color=1a73e8)](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/saivaibhavv/Chrome-Cast-For-Windows/total?color=34c759)](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases)
+[![CI](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/actions/workflows/ci.yml)
+[![Windows 10 | 11 · x64 | ARM64](https://img.shields.io/badge/Windows%2010%20%7C%2011-x64%20%7C%20ARM64-0078d4?logo=windows)](#download)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+<img src="docs/screenshot.png" width="460" alt="Chromecast Audio for Windows: choose a Google Cast speaker and start casting your PC audio">
+
+</div>
+
+Chrome's **Cast tab** only sends the sound of one browser tab. **Chromecast Audio for Windows** sends
+*everything you hear on your PC* to your Google Cast speaker: the Spotify, Apple Music, VLC and YouTube
+Music desktop apps, games, Discord, video players, system sounds and every browser. It uses the same
+native **Google Cast audio mirroring** protocol as Chrome, so the sound arrives about **0.2 s** behind
+your PC instead of the 5–10 s typical of "stream to Chromecast" tools.
+
+## Download
+
+| Your PC | Installer (recommended) | MSI (IT / Intune / GPO) | Portable (no install) |
+|---|---|---|---|
+| **Windows x64** (Intel / AMD) | [`…-x64-setup.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-x64.msi`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-x64-portable.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) |
+| **Windows on ARM** (Snapdragon / Copilot+ PCs) | [`…-arm64-setup.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-arm64.msi`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-arm64-portable.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) |
+
+Not sure which one you need? Open **Settings → System → About** and look at *System type*.
+All builds install per user, so no administrator rights are needed. Checksums are in `SHA256SUMS.txt` on each release.
+
+> **"Windows protected your PC"?** The app isn't code-signed yet, so SmartScreen may warn about a
+> new download. Click **More info → Run anyway**. Every release is built from this source code by
+> [GitHub Actions](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/actions/workflows/release.yml).
+
+## Features
+
+- 🔊 **Casts all system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
+- ⚡ **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
+- 🎚️ **Speaker volume** from the app or the tray, plus an option to **mute the PC while casting** so you don't hear an echo.
+- 🖥️ **System tray controls.** Start/stop, switch speaker, change volume and toggle options without opening the window.
+- 🚀 **Start with Windows.** Opens quietly in the tray at sign-in and can start casting to your speaker automatically.
+- 🔎 **Finds speakers automatically.** Google Nest / Home speakers, Chromecast, Chromecast Audio, Cast-enabled TVs and soundbars, and speaker groups.
+- 🔁 **Recovers by itself.** Reconnects after Wi-Fi drops, follows you when you switch audio devices, and steps aside politely when another device starts casting.
+- 🎛️ **Adjustable** Opus quality (64–256 kbps) and playout delay (0.1 / 0.2 / 0.4 s).
+- 💻 **Native x64 and ARM64 builds**, available as an installer, an MSI or a portable exe.
+- 🔒 **Private.** No account, no cloud and no telemetry. Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
+
+## How to use
+
+1. Install and open **Chromecast Audio**. Your PC and speaker must be on the same network.
+2. Pick your speaker and click **Start casting**.
+3. Play anything on your PC. It now comes out of the speaker.
+
+Closing the window keeps the app in the **system tray**; right-click the tray icon for controls, or **Quit** to exit.
+The first time it runs, Windows Firewall may ask for permission. Click **Allow**.
+
+| Setting | What it does |
+|---|---|
+| **Play from** | Which Windows output to capture. *Windows default* follows your default device, even if you switch it while casting. |
+| **Quality** | Opus bitrate. 192 kbps is transparent for music; use 64 kbps on weak Wi-Fi. |
+| **Delay** | How much audio the speaker buffers. 0.2 s suits most networks; use 0.4 s if you hear dropouts, or 0.1 s on strong Wi-Fi. |
+| **Mute this PC while casting** | Silences the PC's own speakers. The speaker still gets full-volume audio. |
+| **Start casting when the app opens** | Reconnects to your last speaker automatically. |
+| **Open when Windows starts** | Starts minimized to the tray when you sign in. |
+
+## Why not just use Chrome's "Cast tab" or "Cast desktop"?
+
+| | Chrome *Cast tab* | Chrome *Cast desktop* | **Chromecast Audio for Windows** |
+|---|---|---|---|
+| Sound from desktop apps (Spotify, games, players…) | ❌ | ✅ | ✅ |
+| Works with audio-only speakers (Nest Mini, Nest Audio, Chromecast Audio) | ✅ | ❌ *(needs a screen)* | ✅ |
+| Needs a Chrome window open | ✅ | ✅ | ❌ |
+| Runs in the tray and starts with Windows | ❌ | ❌ | ✅ |
+| Mute the PC while casting, quality and delay settings | ❌ | ❌ | ✅ |
+
+## FAQ
+
+<details><summary><b>How do I cast my whole PC's sound to a Google Home or Nest speaker?</b></summary>
+
+Install Chromecast Audio for Windows, choose the speaker and click **Start casting**. Everything your PC plays then comes out of the speaker.
+</details>
+
+<details><summary><b>Can I play the Spotify desktop app (or Apple Music, VLC, games) on a Chromecast from Windows?</b></summary>
+
+Yes. The app casts the output of Windows itself, so any app that makes sound works without casting support of its own.
+</details>
+
+<details><summary><b>How much delay is there? Can I watch videos?</b></summary>
+
+The speaker plays 0.1–0.4 s behind the PC, depending on the **Delay** setting. That's unnoticeable for music. For video, choose 0.1 s; a small offset may remain.
+</details>
+
+<details><summary><b>Which devices are supported?</b></summary>
+
+Google Cast devices that can receive Chrome tab casting: Google Home / Nest speakers and displays, Chromecast, Chromecast Audio, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too.
+</details>
+
+<details><summary><b>Does it work on Windows on ARM (Snapdragon X / Copilot+ PCs)?</b></summary>
+
+Yes. There are native ARM64 builds, so it doesn't run under emulation.
+</details>
+
+<details><summary><b>Do I need Google Chrome or a Google account?</b></summary>
+
+No. The app talks to the speaker directly over your local network.
+</details>
+
+<details><summary><b>Nothing plays / "the speaker isn't answering"</b></summary>
+
+- Make sure the PC and the speaker are on the same network (guest Wi-Fi networks usually block devices from talking to each other).
+- Allow the app in Windows Firewall: the app offers an **Allow in firewall** button when it detects this problem.
+- If another phone or PC just cast to the speaker, wait a few seconds. The app keeps retrying for ~30 s.
+</details>
+
+<details><summary><b>Is it free? Is it safe?</b></summary>
+
+It's free and open source under the MIT license. There's no telemetry. Audio never leaves your local network and is encrypted between PC and speaker.
+</details>
+
+## How it works
+
+```
+WASAPI loopback ─► Opus (10 ms frames) ─► AES-128-CTR ─► Cast RTP over UDP ─► speaker
+  (what you hear)                                        ◄── RTCP ACK / NACK / reports
+```
+
+1. **Capture**: WASAPI loopback (via COM, no native dependencies) records the chosen output device's mix. A silent keep-alive render stream keeps packets flowing through silence.
+2. **Session**: on the Cast control channel (TLS, port 8009) the app launches Google's *Chrome Audio Mirroring* receiver (`85CDB22F`) and sends an `OFFER` on `urn:x-cast:com.google.cast.webrtc` for one Opus stream (SSRC, AES key and IV mask, target delay). The speaker `ANSWER`s with a UDP port.
+3. **Streaming**: each 10 ms Opus frame is encrypted and sent as Cast RTP. RTCP sender reports keep the clocks in sync, NACKed packets are re-sent, and frames that would arrive too late are dropped.
+4. **Recovery**: if the speaker stops acknowledging audio, the app starts a fresh receiver session. Streams always come from the same local UDP port, because the receiver stays bound to the last sender's address for ~15 s.
+
+The wire formats follow Google's open-source reference implementation, [Open Screen](https://chromium.googlesource.com/openscreen/+/refs/heads/main/cast/streaming/).
+
+| Module | Purpose |
+|---|---|
+| [`streaming.py`](chromecast_audio/streaming.py) | Cast Streaming: OFFER/ANSWER, Opus, AES-CTR, RTP packetizer, RTCP |
+| [`capture.py`](chromecast_audio/capture.py) | WASAPI loopback capture through COM |
+| [`caster.py`](chromecast_audio/caster.py) | Speaker discovery (mDNS) and the mirroring session |
+| [`engine.py`](chromecast_audio/engine.py) | Start/stop, reconnects, device changes, PC mute |
+| [`gui.py`](chromecast_audio/gui.py), [`tray.py`](chromecast_audio/tray.py) | Window and system tray |
+
+### Command line
+
+```powershell
+"Chromecast Audio.exe" --list                    # speakers on the network
+"Chromecast Audio.exe" --list-sources            # Windows output devices
+"Chromecast Audio.exe" --speaker "Living Room" [--bitrate 192] [--delay 200] [--silence-pc] [--volume 40]
+"Chromecast Audio.exe" --tray                    # start hidden in the tray
+```
+
+Settings and a log (`app.log`) live in `%APPDATA%\ChromecastAudio`.
+
+## Build from source
+
+Requires Python 3.10+ on Windows 10/11 (x64 or ARM64).
+
+```powershell
+git clone https://github.com/saivaibhavv/Chrome-Cast-For-Windows.git
+cd Chrome-Cast-For-Windows
+python -m venv .venv; .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python app.py                 # run
+python -m pytest              # test
+.\build.ps1 -Venv .venv       # build setup.exe, .msi and portable .exe for this PC's architecture
+```
+
+Installers need [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`.exe`) and the
+[WiX Toolset v5](https://wixtoolset.org) (`dotnet tool install --global wix --version 5.0.2`, for the `.msi`).
+Releases are built for both architectures by [`.github/workflows/release.yml`](.github/workflows/release.yml) when a `v*` tag is pushed.
+
+## More from PiCode Development
+
+- **[UtiloKit](https://utilokit.com)**: 200+ free online tools that run entirely in your browser
+  (calculators, converters, formatters, PDF and image utilities). No uploads, no accounts, no watermarks.
+  Source: [saivaibhavv/utilokit-tools](https://github.com/saivaibhavv/utilokit-tools).
+
+See **all our apps** at [saivaibhavv.github.io/picode-apps](https://saivaibhavv.github.io/picode-apps/). More are on the way.
+
+## Contributing
+
+Bug reports, device test results and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Please report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © 2026 **PiCode Development** · created by **Vaibhav Dewangan**.
+
+*Chromecast, Google Cast, Google Home and Google Nest are trademarks of Google LLC. This is an
+independent open-source project, not affiliated with or endorsed by Google.*
+
+<sub>Keywords: cast PC audio to Chromecast · stream Windows system audio to Google Home · Nest speaker as PC speaker · Chromecast audio from Windows 11 · send desktop sound to Google Cast · Spotify desktop to Chromecast · low latency Chromecast audio streaming · Windows on ARM Chromecast</sub>

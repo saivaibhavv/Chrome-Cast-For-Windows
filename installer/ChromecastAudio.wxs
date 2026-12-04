@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI package (WiX Toolset v5), built by installer/package.ps1:
+    wix build -arch x64|arm64 -d Version=1.2.3 -d SourceDir=<one-folder app> ChromecastAudio.wxs
+  Per-user install into %LOCALAPPDATA%\Programs\Chromecast Audio (no admin rights).
+  Suitable for Intune / GPO deployment with: msiexec /i ChromecastAudio-x.y.z-x64.msi /qn
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Chromecast Audio"
+           Manufacturer="PiCode Development"
+           Version="$(var.Version)"
+           UpgradeCode="7C1E3A52-4B9D-4F0E-9A63-2D8E5F1B6C40"
+           Scope="perUser"
+           Compressed="yes">
+
+    <SummaryInformation Description="Chromecast Audio - cast all Windows audio to Google Cast speakers"
+                        Manufacturer="PiCode Development" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Chromecast Audio is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/saivaibhavv/Chrome-Cast-For-Windows" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/issues" />
+
+    <!-- Close a running copy before files are replaced or removed. -->
+    <util:CloseApplication Target="Chromecast Audio.exe" CloseMessage="yes" TerminateProcess="1" RebootPrompt="no" />
+
+    <!-- On full uninstall (not upgrade), remove the app's own "Open when Windows starts" entry. -->
+    <SetProperty Id="RemoveStartupEntry" Sequence="execute" Before="RemoveStartupEntry"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete &quot;HKCU\Software\Microsoft\Windows\CurrentVersion\Run&quot; /v ChromecastAudio /f" />
+    <CustomAction Id="RemoveStartupEntry" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveStartupEntry" Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Chromecast Audio" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Chromecast Audio" Level="1">
+      <Files Directory="INSTALLFOLDER" Include="$(var.SourceDir)\**" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="Cleanup" />
+    </Feature>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="AppShortcut" Name="Chromecast Audio"
+                  Description="Cast all Windows audio to a Google Cast speaker"
+                  Target="[INSTALLFOLDER]Chromecast Audio.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\PiCode Development\Chromecast Audio"
+                       Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Cleanup">
+        <RegistryValue Root="HKCU" Key="Software\PiCode Development\Chromecast Audio"
+                       Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+  </Package>
+</Wix>

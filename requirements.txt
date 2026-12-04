@@ -1,0 +1,12 @@
+# Runtime dependencies, pinned for reproducible builds (Dependabot keeps them current).
+# All have Windows x64 and ARM64 wheels.
+PyChromecast==14.1.1
+zeroconf==0.154.0
+av==19.0.2
+cryptography==51.0.1
+numpy==2.5.5
+comtypes==1.5.0
+pycaw==20260927
+pystray==0.19.5
+pillow==13.0.0
+sv-ttk==2.6.1

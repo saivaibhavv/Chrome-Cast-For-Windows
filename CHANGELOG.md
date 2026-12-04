@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-05
+
+### Added
+- System tray icon with start/stop, speaker picker, speaker volume, PC mute and startup options.
+- **Open when Windows starts** option (starts hidden in the tray).
+- Native **Windows on ARM (ARM64)** builds alongside x64.
+- Installer (`setup.exe`), MSI package and portable exe for each architecture.
+- Single-instance behaviour: launching the app again brings back the running window.
+- Notifications when casting stops, fails or another device takes over the speaker.
+
+### Changed
+- Audio capture now uses WASAPI loopback directly via COM (no PortAudio), with exact capture timestamps.
+- Every stream starts a fresh receiver session and is sent from a fixed local port, so reconnects and app restarts are accepted immediately.
+- Closing the window keeps the app running in the tray. Use **Quit** in the tray menu to exit.
+
+### Fixed
+- Two senders fighting over one speaker: the app now steps back when another device starts casting.
+- Stale receiver feedback no longer hides a stalled stream; health is based on acknowledged audio.
+
+## [1.0.0] - 2026-12-04
+
+### Added
+- First release: casts all Windows audio to Google Cast speakers using native Cast audio mirroring
+  (Opus over encrypted RTP), with about 0.2 s of delay.
+- Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
+
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.1.0
+[1.0.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.0.0

@@ -1,0 +1,53 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! Please fill in as much as you can.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown at the bottom of the app window (e.g. v1.1.0)
+    validations:
+      required: true
+  - type: dropdown
+    id: download
+    attributes:
+      label: Download type
+      options: [Installer (setup.exe), MSI, Portable exe, From source]
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options: [x64 (Intel / AMD), ARM64 (Snapdragon)]
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+  - type: input
+    id: speaker
+    attributes:
+      label: Speaker / Cast device model
+      placeholder: Google Nest Audio, Chromecast with Google TV, speaker group…
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Relevant lines from `%APPDATA%\ChromecastAudio\app.log`
+      render: text

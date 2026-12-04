@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://saivaibhavv.github.io/Chrome-Cast-For-Windows/sitemap.xml

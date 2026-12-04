@@ -1,0 +1,224 @@
+"""Tests for the Cast Streaming sender, checked against the wire formats in
+Open Screen's cast/streaming (rtp_defines.h, frame_crypto.cc, ...)."""
+
+import socket
+import struct
+import time
+
+import numpy as np
+import pytest
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from chromecast_audio import streaming as cs
+
+
+class FakeReceiver:
+    """Minimal Cast Streaming receiver: collects RTP, can send RTCP back."""
+
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.settimeout(1.0)
+        self.port = self.sock.getsockname()[1]
+        self.sender_addr = None
+
+    def recv(self, timeout=1.0):
+        self.sock.settimeout(timeout)
+        data, self.sender_addr = self.sock.recvfrom(4096)
+        return data
+
+    def recv_rtp(self, count, timeout=2.0):
+        packets, deadline = [], time.monotonic() + timeout
+        while len(packets) < count and time.monotonic() < deadline:
+            try:
+                data = self.recv(0.2)
+            except TimeoutError:
+                continue
+            if data[1] & 0x7F == cs.PAYLOAD_TYPE_OPUS:   # skip RTCP sender reports
+                packets.append(data)
+        return packets
+
+    def send(self, data):
+        self.sock.sendto(data, self.sender_addr)
+
+    def close(self):
+        self.sock.close()
+
+
+def parse_rtp(pkt):
+    b0, b1, seq, ts, ssrc, flags, fid, pid, max_pid, ref = struct.unpack_from(">BBHIIBBHHB", pkt)
+    return dict(version=b0 >> 6, marker=bool(b1 & 0x80), pt=b1 & 0x7F, seq=seq, ts=ts, ssrc=ssrc,
+                key=bool(flags & 0x80), has_ref=bool(flags & 0x40), ext=flags & 0x3F,
+                fid=fid, pid=pid, max_pid=max_pid, ref=ref, payload=pkt[cs.BASE_RTP_HEADER:])
+
+
+def decrypt(cfg, frame_id, data):
+    nonce = bytearray(16)
+    struct.pack_into(">I", nonce, 8, frame_id)
+    nonce = bytes(a ^ b for a, b in zip(nonce, cfg.aes_iv_mask, strict=False))
+    d = Cipher(algorithms.AES(cfg.aes_key), modes.CTR(nonce)).decryptor()
+    return d.update(data) + d.finalize()
+
+
+def feedback(rx_ssrc, tx_ssrc, checkpoint, nacks=(), delay_ms=200):
+    body = struct.pack(">IIIBBH", rx_ssrc, tx_ssrc, cs.CAST_WORD, checkpoint & 0xFF, len(nacks), delay_ms)
+    for fid, pid, bits in nacks:
+        body += struct.pack(">BHB", fid & 0xFF, pid, bits)
+    return struct.pack(">BBH", 0x80 | cs.SUBTYPE_FEEDBACK, cs.RTCP_PSFB, len(body) // 4) + body
+
+
+@pytest.fixture
+def link():
+    rx = FakeReceiver()
+    cfg = cs.StreamConfig(target_delay_ms=400)
+    snd = cs.CastStreamingSender("127.0.0.1", rx.port, cfg, receiver_ssrc=777)
+    rx.sender_addr = ("127.0.0.1", snd.sock.getsockname()[1])
+    yield rx, cfg, snd
+    snd.close()
+    rx.close()
+
+
+def test_offer_matches_open_screen_fields():
+    cfg = cs.StreamConfig(bitrate=128000, target_delay_ms=150)
+    offer = cfg.offer(seq_num=5)
+    assert offer["type"] == "OFFER" and offer["seqNum"] == 5
+    assert offer["offer"]["castMode"] == "mirroring"
+    stream = offer["offer"]["supportedStreams"][0]
+    assert stream["type"] == "audio_source" and stream["codecName"] == "opus"
+    assert stream["rtpProfile"] == "cast" and stream["timeBase"] == "1/48000"
+    assert stream["targetDelay"] == 150 and stream["bitRate"] == 128000 and stream["channels"] == 2
+    assert bytes.fromhex(stream["aesKey"]) == cfg.aes_key
+    assert bytes.fromhex(stream["aesIvMask"]) == cfg.aes_iv_mask
+    assert 1 <= stream["ssrc"] <= 50000          # "higher priority" SSRC range used for audio
+
+
+def test_rtp_header_and_encryption(link):
+    rx, cfg, snd = link
+    payload = bytes(range(200))
+    assert snd.send_frame(payload, rtp_ts=960, reference_time=snd.now())
+    p = parse_rtp(rx.recv_rtp(1)[0])
+    assert p["version"] == 2 and p["marker"] and p["pt"] == 127 and p["ts"] == 960
+    assert p["ssrc"] == cfg.sender_ssrc
+    assert p["key"] and p["has_ref"] and p["ext"] == 0
+    assert (p["fid"], p["pid"], p["max_pid"], p["ref"]) == (0, 0, 0, 0)
+    assert p["payload"] != payload                         # encrypted on the wire
+    assert decrypt(cfg, 0, p["payload"]) == payload        # AES-128-CTR, nonce = frame id ^ IV mask
+
+
+def test_ctr_counter_spans_blocks(link):
+    """The CTR counter must increment as a 128-bit big-endian number (OpenSSL AES_ctr128)."""
+    _, cfg, snd = link
+    data = bytes(100)
+    out = snd._crypt(7, data)
+    nonce = bytearray(16)
+    struct.pack_into(">I", nonce, 8, 7)
+    counter = int.from_bytes(bytes(a ^ b for a, b in zip(nonce, cfg.aes_iv_mask, strict=False)), "big")
+    ecb = Cipher(algorithms.AES(cfg.aes_key), modes.ECB()).encryptor()
+    stream = b"".join(ecb.update(((counter + i) % (1 << 128)).to_bytes(16, "big")) for i in range(7))
+    assert out == bytes(a ^ b for a, b in zip(data, stream, strict=False))
+
+
+def test_large_frame_is_split_into_packets(link):
+    rx, cfg, snd = link
+    snd.send_frame(bytes(3000), rtp_ts=0, reference_time=snd.now())
+    raw = rx.recv_rtp(3)
+    assert all(len(x) <= cs.MAX_PACKET_SIZE for x in raw)
+    pkts = [parse_rtp(x) for x in raw]
+    assert [p["pid"] for p in pkts] == [0, 1, 2]
+    assert all(p["max_pid"] == 2 for p in pkts)
+    assert [p["marker"] for p in pkts] == [False, False, True]
+
+
+def test_checkpoint_and_nack_retransmit(link):
+    rx, cfg, snd = link
+    for i in range(3):
+        snd.send_frame(bytes([i]) * 50, rtp_ts=i * 480, reference_time=snd.now())
+    rx.recv_rtp(3)
+    time.sleep(0.05)
+    # Receiver: has frame 0, is missing all of frame 2.
+    rx.send(feedback(777, cfg.sender_ssrc, checkpoint=0, nacks=[(2, cs.ALL_PACKETS_LOST, 0)]))
+    deadline = time.monotonic() + 2
+    while snd.retransmits == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert snd.checkpoint == 0 and snd.retransmits >= 1
+    resent = [parse_rtp(x) for x in rx.recv_rtp(1)]
+    assert resent and resent[0]["fid"] == 2
+    assert snd.seconds_since_progress() < 1
+
+
+def test_drops_frames_when_receiver_stalls(link):
+    rx, cfg, snd = link
+    sent = [snd.send_frame(b"x", rtp_ts=i * 480, reference_time=snd.now()) for i in range(100)]
+    # Without any ACK, at most ~target delay (400 ms = 40 frames) may be in flight.
+    assert sent.count(True) <= 42 and snd.frames_dropped > 0
+
+
+def test_sender_report(link):
+    rx, cfg, snd = link
+    snd.send_frame(b"abc", rtp_ts=0, reference_time=snd.now())
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        data = rx.recv()
+        if data[1] == cs.RTCP_SR:
+            b0, pt, words, ssrc, ntp, rtp, packets, octets = struct.unpack(">BBHIQIII", data)
+            assert b0 == 0x80 and words == 6 and ssrc == cfg.sender_ssrc
+            assert abs((ntp >> 32) - (time.time() + cs.NTP_UNIX_OFFSET)) < 5
+            assert packets >= 1
+            return
+    pytest.fail("no sender report")
+
+
+def test_expand_frame_ids():
+    assert cs._expand(0x05, 0x105, greater_than=False) == 0x105
+    assert cs._expand(0xFF, 0x105, greater_than=False) == 0xFF
+    assert cs._expand(0xFF, 5, greater_than=False) == -1     # "nothing received yet"
+    assert cs._expand(0x06, 0x105, greater_than=True) == 0x106
+    assert cs._expand(0x02, 0x1FE, greater_than=True) == 0x202
+
+
+def test_frame_clock_continuous_and_gap():
+    clk = cs.FrameClock()
+    t = 100.0
+    for _ in range(10):
+        clk.on_capture(0.01, t)
+        t += 0.01
+    rtps = [clk.next_frame()[0] for _ in range(10)]
+    assert rtps == [i * 480 for i in range(10)]
+    clk.on_capture(0.01, t + 0.5)            # capture stalled for half a second
+    rtp, _ = clk.next_frame()
+    assert rtp >= 10 * 480 + 0.45 * 48000    # timeline skipped ahead
+
+
+def test_end_to_end_opus_roundtrip(link):
+    """Encode a 1 kHz tone, send it, decrypt and decode it like a receiver would."""
+    av = pytest.importorskip("av")
+    rx, cfg, snd = link
+    enc = cs.OpusEncoder(128000, 48000)
+    t = np.arange(48000 * 0.3) / 48000
+    tone = (np.sin(2 * np.pi * 1000 * t) * 0.5 * 32767).astype(np.int16)
+    pcm = np.repeat(tone[:, None], 2, axis=1).tobytes()
+    frames = []
+    for i in range(0, len(pcm), 1920):
+        frames += enc.encode(pcm[i:i + 1920])
+    for i, f in enumerate(frames):
+        snd.send_frame(f, rtp_ts=i * 480, reference_time=snd.now())
+        if i % 10 == 9:   # ACK as we go so the in-flight limit isn't hit
+            rx.send(feedback(777, cfg.sender_ssrc, checkpoint=i))
+            time.sleep(0.005)
+    got = {}
+    for pkt in rx.recv_rtp(len(frames), timeout=3):
+        p = parse_rtp(pkt)
+        got.setdefault(p["fid"], decrypt(cfg, p["fid"], p["payload"]))
+    assert len(got) == len(frames)
+
+    dec = av.CodecContext.create("libopus", "r")
+    dec.sample_rate, dec.layout = 48000, "stereo"
+    out = []
+    for fid in sorted(got):
+        for frame in dec.decode(av.Packet(got[fid])):
+            out.append(frame.to_ndarray().reshape(-1))
+    audio = np.concatenate(out).astype(np.float32)
+    left = audio[::2][2400:]                        # skip codec warm-up
+    spectrum = np.abs(np.fft.rfft(left * np.hanning(len(left))))
+    peak_hz = np.argmax(spectrum) * 48000 / len(left)
+    assert abs(peak_hz - 1000) < 20

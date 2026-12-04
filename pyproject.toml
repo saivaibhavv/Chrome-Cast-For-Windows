@@ -1,0 +1,65 @@
+[project]
+name = "chromecast-audio"
+dynamic = ["version"]
+description = "Cast all Windows audio (any app, not just a browser tab) to Chromecast, Google Home, Nest and other Google Cast speakers with ~0.2 s delay, using native Cast audio mirroring."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Vaibhav Dewangan" }]
+maintainers = [{ name = "PiCode Development" }]
+requires-python = ">=3.10"
+keywords = [
+  "chromecast", "google-cast", "google-home", "nest", "windows", "audio",
+  "system-audio", "wasapi", "loopback", "audio-mirroring", "cast-streaming", "opus",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Win32 (MS Windows)",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: Microsoft :: Windows :: Windows 10",
+  "Operating System :: Microsoft :: Windows :: Windows 11",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio",
+]
+dependencies = [
+  "PyChromecast>=14",
+  "zeroconf",
+  "av>=12",
+  "cryptography>=42",
+  "numpy>=1.26",
+  "comtypes>=1.4",
+  "pycaw",
+  "pystray>=0.19",
+  "pillow>=10",
+  "sv-ttk>=2.6",
+]
+
+[project.urls]
+Homepage = "https://saivaibhavv.github.io/Chrome-Cast-For-Windows/"
+Source = "https://github.com/saivaibhavv/Chrome-Cast-For-Windows"
+Issues = "https://github.com/saivaibhavv/Chrome-Cast-For-Windows/issues"
+Changelog = "https://github.com/saivaibhavv/Chrome-Cast-For-Windows/blob/main/CHANGELOG.md"
+
+[project.gui-scripts]
+chromecast-audio = "chromecast_audio.__main__:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["chromecast_audio"]
+
+[tool.setuptools.dynamic]
+version = { attr = "chromecast_audio.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
