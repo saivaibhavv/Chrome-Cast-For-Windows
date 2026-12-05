@@ -46,7 +46,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 MinVersion=10.0
 OutputDir={#OutDir}
-OutputBaseFilename=ChromecastAudio-{#AppVersion}-{#Arch}-setup
+OutputBaseFilename=ChromecastAudio-{#Arch}-setup
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}

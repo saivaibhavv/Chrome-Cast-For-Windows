@@ -1,7 +1,8 @@
 # Builds Chromecast Audio for this PC's architecture (x64 or arm64) into .\dist:
-#   ChromecastAudio-<version>-<arch>-setup.exe     installer (Inno Setup 6)
-#   ChromecastAudio-<version>-<arch>.msi           MSI package (WiX Toolset v5)
-#   ChromecastAudio-<version>-<arch>-portable.exe  single file, no install
+#   ChromecastAudio-<arch>-setup.exe     installer (Inno Setup 6)
+#   ChromecastAudio-<arch>.msi           MSI package (WiX Toolset v5)
+#   ChromecastAudio-<arch>-portable.exe  single file, no install
+# File names carry no version, so .../releases/latest/download/<name> links never go stale.
 #
 #   .\build.ps1                       # venv in %LOCALAPPDATA%\ChromecastAudio\venv (outside any synced folder)
 #   .\build.ps1 -Venv .venv           # e.g. in CI
@@ -46,10 +47,17 @@ $common = @(
     "--version-file", $versionFile,
     "--add-data", "$(Join-Path $root 'assets\icon.ico');assets",
     "--add-data", "$(Join-Path $root 'assets\icon.png');assets",
-    "--collect-data", "sv_ttk",
+    "--add-data", "$(Join-Path $root 'assets\picode-logo.png');assets",
+    "--add-data", "$(Join-Path $root 'assets\fonts');assets\fonts",
+    "--collect-data", "qtawesome",
+    "--exclude-module", "tkinter",
+    "--exclude-module", "PySide6.QtNetwork",
+    "--exclude-module", "PySide6.QtQml",
+    "--exclude-module", "PySide6.QtQuick",
+    "--exclude-module", "PySide6.QtOpenGL",
+    "--exclude-module", "PySide6.QtPdf",
     "--collect-submodules", "pychromecast",
     "--collect-all", "av",
-    "--hidden-import", "pystray._win32",
     "--specpath", $work
 )
 
@@ -58,7 +66,7 @@ $common = @(
 Assert-Ok "PyInstaller (one-folder)"
 
 if (-not $NoPortable) {
-    & $py -m PyInstaller @common --distpath $dist --onefile --name "ChromecastAudio-$version-$arch-portable" `
+    & $py -m PyInstaller @common --distpath $dist --onefile --name "ChromecastAudio-$arch-portable" `
         --workpath (Join-Path $work "onefile-$arch") (Join-Path $root "app.py")
     Assert-Ok "PyInstaller (portable)"
 }
@@ -70,6 +78,6 @@ if (-not $NoInstallers) {
 }
 
 Write-Host "`nBuilt in ${dist}:"
-Get-ChildItem $dist -File | Where-Object { $_.Name -like "*$version-$arch*" } |
+Get-ChildItem $dist -File | Where-Object { $_.Name -like "*-$arch*" } |
     ForEach-Object { Write-Host ("  {0}  ({1:N0} MB)" -f $_.Name, ($_.Length / 1MB)) }
 Write-Host "One-folder app: $(Join-Path $appDir 'Chromecast Audio')"

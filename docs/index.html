@@ -2,27 +2,27 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chromecast Audio for Windows: cast all PC audio to Google Cast speakers</title>
-<meta name="description" content="Free, open-source Windows app that casts all of your PC's audio, from any app, to Chromecast, Google Home and Nest speakers with about 0.2 s delay. x64 and ARM64. Installer, MSI and portable.">
-<meta name="keywords" content="cast PC audio to Chromecast, Windows system audio to Google Home, Nest speaker PC audio, Chromecast audio Windows 11, stream desktop audio to Google Cast, Spotify desktop to Chromecast, Windows on ARM Chromecast">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chromecast Audio for Windows | Cast all PC audio to Google Cast speakers</title>
+<meta name="description" content="Free, open-source Windows app that casts everything your PC plays, from any app, to Chromecast, Google Home and Nest speakers with about 0.2 s delay. Native x64 and ARM64.">
+<meta name="keywords" content="cast PC audio to Chromecast, Windows system audio to Google Home, Nest speaker for PC, Chromecast audio Windows 11, stream desktop audio to Google Cast, Spotify desktop to Chromecast, Windows on ARM">
 <meta name="author" content="Vaibhav Dewangan, PiCode Development">
 <link rel="canonical" href="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/">
 <link rel="icon" href="icon.png">
-<meta name="theme-color" content="#1a73e8">
+<meta name="theme-color" content="#0b0c0f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<link rel="preload" href="assets/fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Chromecast Audio for Windows">
-<meta property="og:title" content="Chromecast Audio for Windows: cast all PC audio to Google Cast speakers">
-<meta property="og:description" content="Play everything on your Windows PC through your Chromecast, Google Home or Nest speaker with about 0.2 s delay. Free and open source.">
+<meta property="og:title" content="Chromecast Audio for Windows: your whole PC on every speaker">
+<meta property="og:description" content="Cast everything your Windows PC plays to Chromecast, Google Home and Nest speakers with about 0.2 s delay. Free and open source.">
 <meta property="og:url" content="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/">
 <meta property="og:image" content="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/social-preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Chromecast Audio for Windows">
-<meta name="twitter:description" content="Cast all your PC audio to Google Cast speakers with about 0.2 s delay. Free, x64 and ARM64.">
-<meta name="twitter:image" content="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/social-preview.png">
 
 <script type="application/ld+json">
 {
@@ -32,13 +32,13 @@
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "Windows 10, Windows 11 (x64, ARM64)",
   "description": "Casts all Windows audio to Google Cast speakers using native Cast audio mirroring with about 0.2 s delay.",
-  "softwareVersion": "1.1.0",
+  "softwareVersion": "1.2.0",
   "license": "https://opensource.org/licenses/MIT",
   "downloadUrl": "https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest",
-  "screenshot": "https://saivaibhavv.github.io/Chrome-Cast-For-Windows/screenshot.png",
+  "screenshot": "https://saivaibhavv.github.io/Chrome-Cast-For-Windows/assets/app-dark.png",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "author": { "@type": "Person", "name": "Vaibhav Dewangan" },
-  "publisher": { "@type": "Organization", "name": "PiCode Development", "url": "https://utilokit.com" }
+  "publisher": { "@type": "Organization", "name": "PiCode Development", "url": "https://saivaibhavv.github.io/picode-apps/" }
 }
 </script>
 <script type="application/ld+json">
@@ -47,104 +47,212 @@
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "How do I cast my whole Windows PC's sound to a Google Home or Nest speaker?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Install Chromecast Audio for Windows, choose your speaker and click Start casting. Everything your PC plays then comes out of the speaker." } },
+      "acceptedAnswer": { "@type": "Answer", "text": "Install Chromecast Audio for Windows, choose your speaker and select Start casting. Everything your PC plays then comes out of the speaker." } },
     { "@type": "Question", "name": "Can I play the Spotify desktop app on a Chromecast from Windows?",
       "acceptedAnswer": { "@type": "Answer", "text": "Yes. The app casts the output of Windows itself, so Spotify, games, video players and every other app work." } },
     { "@type": "Question", "name": "How much delay is there?",
-      "acceptedAnswer": { "@type": "Answer", "text": "About 0.1 to 0.4 seconds depending on the Delay setting. It uses the same native Cast audio mirroring as Chrome's Cast tab." } },
+      "acceptedAnswer": { "@type": "Answer", "text": "About 0.1 to 0.4 seconds depending on the Delay setting. It uses native Google Cast audio mirroring, the same method as Chrome's Cast tab." } },
     { "@type": "Question", "name": "Does it work on Windows on ARM?",
       "acceptedAnswer": { "@type": "Answer", "text": "Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs." } },
-    { "@type": "Question", "name": "Is it free?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. It is free and open source under the MIT license, with no account and no telemetry." } }
+    { "@type": "Question", "name": "Do I need Chrome or a Google account?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. The app talks to the speaker directly on your local network." } }
   ]
 }
 </script>
-<style>
-  :root { --bg:#0f1730; --card:#16213f; --text:#e8ecf7; --muted:#a8b2cc; --accent:#4f8cff; --accent2:#7c4dff; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fc; --card:#ffffff; --text:#14213d; --muted:#52607a; } }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
-  a { color:var(--accent); }
-  .wrap { max-width:1080px; margin:0 auto; padding:0 24px; }
-  header.hero { padding:64px 0 40px; display:grid; grid-template-columns:1.1fr 1fr; gap:40px; align-items:center; }
-  .hero h1 { font-size:clamp(32px,5vw,52px); line-height:1.1; margin:12px 0 16px; }
-  .hero p.lead { font-size:19px; color:var(--muted); margin:0 0 28px; }
-  .hero img.shot { width:100%; border-radius:14px; box-shadow:0 20px 60px rgba(0,0,0,.35); }
-  .badge { display:inline-flex; gap:8px; align-items:center; font-size:14px; color:var(--muted); }
-  .badge img { width:40px; height:40px; }
-  .btn { display:inline-block; padding:14px 22px; border-radius:10px; font-weight:600; text-decoration:none; margin:0 10px 10px 0; }
-  .btn.primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; }
-  .btn.ghost { border:1px solid var(--muted); color:var(--text); }
-  section { padding:40px 0; }
-  h2 { font-size:28px; margin:0 0 20px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
-  .card { background:var(--card); border-radius:14px; padding:20px; }
-  .card h3 { margin:0 0 6px; font-size:17px; }
-  .card p { margin:0; color:var(--muted); font-size:15px; }
-  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:14px; overflow:hidden; }
-  th, td { padding:12px 14px; text-align:left; border-bottom:1px solid rgba(128,128,128,.2); font-size:15px; }
-  details { background:var(--card); border-radius:12px; padding:14px 18px; margin-bottom:10px; }
-  summary { cursor:pointer; font-weight:600; }
-  footer { padding:40px 0 60px; color:var(--muted); font-size:14px; }
-  @media (max-width:800px) { header.hero { grid-template-columns:1fr; padding-top:40px; } }
-</style>
 </head>
 <body>
-<div class="wrap">
-  <header class="hero">
-    <div>
-      <span class="badge"><img src="icon.png" alt="">Free · Open source · Windows 10 &amp; 11 · x64 &amp; ARM64</span>
-      <h1>Cast all your PC audio to your Google Cast speaker</h1>
-      <p class="lead">Chromecast Audio for Windows sends <strong>everything you hear on your PC</strong> (Spotify, games, movies, browsers, system sounds) to Chromecast, Google Home and Nest speakers, with about <strong>0.2&nbsp;seconds</strong> of delay.</p>
-      <a class="btn primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest">Download for Windows</a>
-      <a class="btn ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">View on GitHub</a>
-    </div>
-    <img class="shot" src="screenshot.png" width="533" height="586" alt="Chromecast Audio for Windows app window with speaker, quality and delay settings">
-  </header>
+<a class="skip" href="#main">Skip to content</a>
 
-  <section>
-    <h2>Features</h2>
-    <div class="grid">
-      <div class="card"><h3>🔊 Every app, not just a tab</h3><p>Captures Windows' own output, so desktop apps, games and system sounds all play on your speaker.</p></div>
-      <div class="card"><h3>⚡ About 0.2 s delay</h3><p>Uses native Google Cast audio mirroring (the same method as Chrome's Cast tab), not slow HTTP streaming.</p></div>
-      <div class="card"><h3>🖥️ Lives in the tray</h3><p>Start/stop, switch speaker and set the volume from the taskbar tray. It can start with Windows.</p></div>
-      <div class="card"><h3>🔇 No echo</h3><p>Optionally mutes your PC while casting, and the speaker still gets full-quality audio.</p></div>
-      <div class="card"><h3>💻 x64 and ARM64</h3><p>Native builds for Intel/AMD PCs and Snapdragon / Copilot+ PCs. Installer, MSI or portable.</p></div>
-      <div class="card"><h3>🔒 Private</h3><p>No account and no telemetry. Audio stays on your local network, encrypted with AES-128.</p></div>
-    </div>
-  </section>
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="brand" href="#" aria-label="Chromecast Audio home"><img src="icon.png" alt="" width="30" height="30">Chromecast Audio</a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#compare">Compare</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">GitHub</a>
+    </nav>
+    <div class="nav-cta"><a class="btn btn-primary btn-sm" href="#download"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Download</a></div>
+    <button class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i"><use href="assets/icons.svg#list"/></svg></button>
+  </div>
+</header>
 
-  <section>
-    <h2>Download</h2>
-    <table>
-      <tr><th>Your PC</th><th>Installer</th><th>MSI (IT / Intune)</th><th>Portable</th></tr>
-      <tr><td><strong>Windows x64</strong><br><small>Intel / AMD</small></td><td>setup.exe</td><td>.msi</td><td>portable.exe</td></tr>
-      <tr><td><strong>Windows on ARM</strong><br><small>Snapdragon / Copilot+</small></td><td>setup.exe</td><td>.msi</td><td>portable.exe</td></tr>
-    </table>
-    <p><a class="btn primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest">Get the latest release</a></p>
-  </section>
-
-  <section>
-    <h2>Frequently asked questions</h2>
-    <details><summary>How do I cast my whole Windows PC's sound to a Google Home or Nest speaker?</summary><p>Install the app, choose your speaker and click <em>Start casting</em>. Everything your PC plays then comes out of the speaker.</p></details>
-    <details><summary>Can I play the Spotify desktop app on a Chromecast from Windows?</summary><p>Yes. The app casts the output of Windows itself, so Spotify, games, video players and every other app work.</p></details>
-    <details><summary>How much delay is there?</summary><p>About 0.1–0.4 s depending on the <em>Delay</em> setting. That's unnoticeable for music, and choose 0.1 s for video.</p></details>
-    <details><summary>Which devices work?</summary><p>Google Cast devices that can receive Chrome tab casting: Google Home / Nest speakers and displays, Chromecast, Chromecast Audio, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in.</p></details>
-    <details><summary>Do I need Chrome or a Google account?</summary><p>No. The app talks to the speaker directly on your local network.</p></details>
-  </section>
-
-  <section>
-    <h2>More from PiCode Development · <a href="https://saivaibhavv.github.io/picode-apps/">see all apps</a></h2>
-    <div class="grid">
-      <div class="card"><h3>🧰 <a href="https://utilokit.com">UtiloKit</a></h3><p>200+ free online tools that run entirely in your browser: calculators, converters, formatters, PDF and image utilities. No uploads, no accounts, no watermarks. <a href="https://github.com/saivaibhavv/utilokit-tools">Source on GitHub</a>.</p></div>
-      <div class="card"><h3>✨ More apps coming</h3><p>Star <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">this project on GitHub</a> to hear about new releases.</p></div>
+<main id="main">
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="eyebrow reveal"><span class="dot"><span class="eq" aria-hidden="true"><span></span><span></span><span></span><span></span></span></span>Native Google Cast audio mirroring</span>
+        <h1 class="reveal d1">Your whole PC, on <span class="accent">every speaker.</span></h1>
+        <p class="lead reveal d2">Chromecast Audio sends everything Windows plays (Spotify, games, browsers, calls, system sounds) to your Chromecast, Google Home or Nest speaker, about two tenths of a second behind your PC.</p>
+        <div class="hero-actions reveal d3">
+          <a class="btn btn-primary" href="#download"><svg class="i"><use href="assets/icons.svg#windows-logo"/></svg>Download for Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows"><svg class="i"><use href="assets/icons.svg#github-logo"/></svg>View source</a>
+        </div>
+        <div class="hero-meta reveal d3">
+          <span><svg class="i"><use href="assets/icons.svg#check"/></svg>Free and open source</span>
+          <span><svg class="i"><use href="assets/icons.svg#check"/></svg>Windows 10 and 11</span>
+          <span><svg class="i"><use href="assets/icons.svg#check"/></svg>x64 and ARM64</span>
+        </div>
+      </div>
+      <div class="visual reveal d2" aria-hidden="true">
+        <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+        <div class="window">
+          <img class="dark" src="assets/app-dark.png" alt="" width="520" height="772">
+          <img class="light" src="assets/app-light.png" alt="" width="520" height="772" loading="lazy">
+        </div>
+      </div>
     </div>
   </section>
 
-  <footer>
-    © 2026 PiCode Development · Created by Vaibhav Dewangan · <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/blob/main/LICENSE">MIT License</a><br>
-    Chromecast, Google Cast, Google Home and Google Nest are trademarks of Google LLC. This independent open-source project is not affiliated with or endorsed by Google.
-  </footer>
-</div>
+  <div class="container">
+    <div class="stats reveal">
+      <div class="stat"><b>~0.2 s</b><span>speaker delay</span></div>
+      <div class="stat"><b>256 kbps</b><span>Opus, transparent audio</span></div>
+      <div class="stat"><b>x64 + ARM64</b><span>native builds</span></div>
+      <div class="stat"><b>0</b><span>accounts or tracking</span></div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">Features</span>
+        <h2>Everything you hear, wherever you want it.</h2>
+        <p>Built on the same protocol Chrome uses for "Cast tab", but for the whole of Windows, and it stays out of your way in the tray.</p>
+      </div>
+      <div class="bento">
+        <article class="tile wide reveal"><div class="ico"><svg class="i"><use href="assets/icons.svg#speaker-high"/></svg></div><h3>All system audio</h3><p>Captures the Windows output mix, so every app, game and notification is included. No per-app setup.</p></article>
+        <article class="tile wide reveal d1"><div class="ico"><svg class="i"><use href="assets/icons.svg#lightning"/></svg></div><h3>Low latency</h3><p>Opus over encrypted Cast RTP, the native mirroring path. About 0.1–0.4 s, not the 5–10 s of HTTP streaming tools.</p></article>
+        <article class="tile reveal"><div class="ico"><svg class="i"><use href="assets/icons.svg#app-window"/></svg></div><h3>Lives in the tray</h3><p>Start, stop, switch speakers and set the volume from the taskbar.</p></article>
+        <article class="tile reveal d1"><div class="ico"><svg class="i"><use href="assets/icons.svg#power"/></svg></div><h3>Starts with Windows</h3><p>Opens quietly at sign-in and can reconnect to your speaker by itself.</p></article>
+        <article class="tile reveal d2"><div class="ico"><svg class="i"><use href="assets/icons.svg#arrows-clockwise"/></svg></div><h3>Recovers on its own</h3><p>Rides out Wi-Fi drops, follows device changes, and yields when someone else casts.</p></article>
+        <article class="tile reveal"><div class="ico"><svg class="i"><use href="assets/icons.svg#sliders-horizontal"/></svg></div><h3>Tuned to your network</h3><p>Choose Opus quality from 64 to 256 kbps and a 0.1, 0.2 or 0.4 s buffer.</p></article>
+        <article class="tile reveal d1"><div class="ico"><svg class="i"><use href="assets/icons.svg#cpu"/></svg></div><h3>Native on ARM</h3><p>Separate x64 and ARM64 builds, so Snapdragon PCs don't run it under emulation.</p></article>
+        <article class="tile reveal d2"><div class="ico"><svg class="i"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">How it works</span>
+        <h2>Three steps. About two tenths of a second.</h2>
+        <p>Pick a speaker and press Start. Under the hood, a direct, encrypted stream runs from your PC to the speaker.</p>
+      </div>
+      <div class="steps">
+        <div class="step reveal"><h3>Install and open</h3><p>Installer, MSI or portable. Per-user, so no administrator rights are needed.</p></div>
+        <div class="step reveal d1"><h3>Pick your speaker</h3><p>Speakers and groups on your network are found automatically.</p></div>
+        <div class="step reveal d2"><h3>Press Start</h3><p>Everything your PC plays now comes out of the speaker.</p></div>
+      </div>
+      <div style="height:40px"></div>
+      <div class="flow" aria-hidden="true"></div>
+      <div class="pipeline reveal">
+        <div class="stage"><small>01 CAPTURE</small><h4>WASAPI loopback</h4><p>The Windows output mix, timestamped by the audio clock.</p></div>
+        <div class="stage"><small>02 ENCODE</small><h4>Opus, 10 ms frames</h4><p>Up to 256 kbps stereo at 48 kHz.</p></div>
+        <div class="stage"><small>03 PROTECT</small><h4>AES-128-CTR</h4><p>A fresh random key for every session.</p></div>
+        <div class="stage"><small>04 STREAM</small><h4>Cast RTP over UDP</h4><p>Sender reports, ACKs and retransmits.</p></div>
+        <div class="stage"><small>05 PLAY</small><h4>Speaker</h4><p>Google's audio-mirroring receiver plays it in sync.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">Compare</span>
+        <h2>Why not Chrome's Cast?</h2>
+        <p>Chrome can cast one tab, or your desktop to a screen. Audio-only speakers and desktop apps fall through the gap.</p>
+      </div>
+      <div class="table-wrap reveal">
+        <table>
+          <thead><tr><th></th><th>Chrome: Cast tab</th><th>Chrome: Cast desktop</th><th class="us">Chromecast Audio</th></tr></thead>
+          <tbody>
+            <tr><td>Desktop apps (Spotify, games, players)</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
+            <tr><td>Audio-only speakers (Nest Mini, Nest Audio)</td><td class="yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
+            <tr><td>Works without a browser window open</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
+            <tr><td>Tray controls and start with Windows</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
+            <tr><td>Mute the PC while casting</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">Download</span>
+        <h2>Get Chromecast Audio.</h2>
+        <p>The build for your PC is highlighted. Unsure? Settings &rsaquo; System &rsaquo; About &rsaquo; System type.</p>
+      </div>
+      <div class="dl-grid">
+        <div class="dl reveal" data-arch="x64">
+          <span class="badge">Recommended for this PC</span>
+          <h3><svg class="i"><use href="assets/icons.svg#windows-logo"/></svg>Windows x64</h3>
+          <p>Intel and AMD processors.</p>
+          <div class="dl-actions">
+            <a class="btn btn-primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-setup.exe"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Installer</a>
+            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64.msi">MSI</a>
+            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-portable.exe">Portable</a>
+          </div>
+        </div>
+        <div class="dl reveal d1" data-arch="arm64">
+          <span class="badge">Recommended for this PC</span>
+          <h3><svg class="i"><use href="assets/icons.svg#cpu"/></svg>Windows on ARM</h3>
+          <p>Snapdragon and Copilot+ PCs.</p>
+          <div class="dl-actions">
+            <a class="btn btn-primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-setup.exe"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Installer</a>
+            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64.msi">MSI</a>
+            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-portable.exe">Portable</a>
+          </div>
+        </div>
+      </div>
+      <p class="note reveal">The app isn't code-signed yet, so Windows SmartScreen may show a warning: choose <em>More info</em> and then <em>Run anyway</em>. Every release is built from the public source by GitHub Actions, with SHA-256 checksums.</p>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">FAQ</span>
+        <h2>Questions, answered.</h2>
+      </div>
+      <div class="faq">
+        <details class="reveal"><summary>How do I cast my whole PC's sound to a Google Home or Nest speaker?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Install the app, choose your speaker and select <strong>Start casting</strong>. Everything your PC plays now comes out of that speaker.</div></details>
+        <details class="reveal"><summary>Does it work with Spotify, games and video players?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Yes. It casts the output of Windows itself, so any app that makes sound works, with no casting support needed in the app.</div></details>
+        <details class="reveal"><summary>How much delay is there? Can I watch videos?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">0.1–0.4 s, depending on the Delay setting. It's unnoticeable for music. For video, choose 0.1 s; a small offset may remain.</div></details>
+        <details class="reveal"><summary>Which devices are supported?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Google Cast devices that accept Chrome tab casting: Google Home and Nest speakers and displays, Chromecast, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too.</div></details>
+        <details class="reveal"><summary>Do I need Chrome or a Google account?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">No. The app talks to the speaker directly over your local network.</div></details>
+        <details class="reveal"><summary>Nothing plays. What should I check?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Make sure the PC and speaker are on the same network (guest Wi-Fi usually isolates devices), and allow the app in Windows Firewall. The app offers an <strong>Allow</strong> button when it detects this problem.</div></details>
+      </div>
+    </div>
+  </section>
+
+  <div class="container">
+    <div class="cta reveal">
+      <h2>Make every speaker your PC speaker.</h2>
+      <p>Free, open source, and about two tenths of a second from your PC to the room.</p>
+      <a class="btn btn-primary" href="#download"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Download for Windows</a>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="container">
+    <div class="foot">
+      <a class="made" href="https://saivaibhavv.github.io/picode-apps/"><img src="assets/picode-logo.png" alt="" width="18" height="18">Made by PiCode Development &middot; see our other apps</a>
+      <div class="foot-links">
+        <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">Source</a>
+        <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases">Releases</a>
+        <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/issues">Support</a>
+        <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/blob/main/LICENSE">MIT License</a>
+      </div>
+    </div>
+    <p class="legal">&copy; <span data-year>2026</span> PiCode Development &middot; Vaibhav Dewangan. Chromecast, Google Cast, Google Home and Google Nest are trademarks of Google LLC. This independent project is not affiliated with or endorsed by Google.</p>
+  </div>
+</footer>
+<script src="assets/site.js" defer></script>
 </body>
 </html>

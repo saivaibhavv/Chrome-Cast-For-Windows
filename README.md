@@ -12,7 +12,10 @@
 [![Windows 10 | 11 · x64 | ARM64](https://img.shields.io/badge/Windows%2010%20%7C%2011-x64%20%7C%20ARM64-0078d4?logo=windows)](#download)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<img src="docs/screenshot.png" width="460" alt="Chromecast Audio for Windows: choose a Google Cast speaker and start casting your PC audio">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/app-light.png">
+  <img src="docs/assets/app-dark.png" width="420" alt="Chromecast Audio for Windows: casting live to a Google Cast speaker, with output level meter, volume, quality and delay settings">
+</picture>
 
 </div>
 
@@ -26,8 +29,8 @@ your PC instead of the 5–10 s typical of "stream to Chromecast" tools.
 
 | Your PC | Installer (recommended) | MSI (IT / Intune / GPO) | Portable (no install) |
 |---|---|---|---|
-| **Windows x64** (Intel / AMD) | [`…-x64-setup.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-x64.msi`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-x64-portable.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) |
-| **Windows on ARM** (Snapdragon / Copilot+ PCs) | [`…-arm64-setup.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-arm64.msi`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) | [`…-arm64-portable.exe`](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest) |
+| **Windows x64** (Intel / AMD) | [Installer](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-setup.exe) | [MSI](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64.msi) | [Portable](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-portable.exe) |
+| **Windows on ARM** (Snapdragon / Copilot+ PCs) | [Installer](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-setup.exe) | [MSI](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64.msi) | [Portable](https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-portable.exe) |
 
 Not sure which one you need? Open **Settings → System → About** and look at *System type*.
 All builds install per user, so no administrator rights are needed. Checksums are in `SHA256SUMS.txt` on each release.
@@ -38,16 +41,17 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 
 ## Features
 
-- 🔊 **Casts all system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
-- ⚡ **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
-- 🎚️ **Speaker volume** from the app or the tray, plus an option to **mute the PC while casting** so you don't hear an echo.
-- 🖥️ **System tray controls.** Start/stop, switch speaker, change volume and toggle options without opening the window.
-- 🚀 **Start with Windows.** Opens quietly in the tray at sign-in and can start casting to your speaker automatically.
-- 🔎 **Finds speakers automatically.** Google Nest / Home speakers, Chromecast, Chromecast Audio, Cast-enabled TVs and soundbars, and speaker groups.
-- 🔁 **Recovers by itself.** Reconnects after Wi-Fi drops, follows you when you switch audio devices, and steps aside politely when another device starts casting.
-- 🎛️ **Adjustable** Opus quality (64–256 kbps) and playout delay (0.1 / 0.2 / 0.4 s).
-- 💻 **Native x64 and ARM64 builds**, available as an installer, an MSI or a portable exe.
-- 🔒 **Private.** No account, no cloud and no telemetry. Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
+- **All system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
+- **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
+- **Real output-level meter**, speaker volume, and an option to **mute the PC while casting** so you don't hear an echo.
+- **System tray controls.** Start/stop, switch speaker, change volume and toggle options without opening the window. The icon is shown on the taskbar on first run.
+- **Start with Windows.** Opens quietly in the tray at sign-in and can start casting to your speaker automatically.
+- **Finds speakers automatically:** Google Nest / Home speakers, Chromecast, Cast-enabled TVs and soundbars, and speaker groups.
+- **Recovers by itself.** Reconnects after Wi-Fi drops, follows you when you switch audio devices, and steps aside when another device starts casting.
+- **Modern, resizable window** with dark and light themes that follow Windows, and a two-column layout when wide.
+- **Adjustable** Opus quality (64–256 kbps) and playout delay (0.1 / 0.2 / 0.4 s).
+- **Native x64 and ARM64 builds**, as an installer, an MSI or a portable exe.
+- **Private.** No account, no cloud and no telemetry. Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
 
 ## How to use
 
@@ -71,11 +75,11 @@ The first time it runs, Windows Firewall may ask for permission. Click **Allow**
 
 | | Chrome *Cast tab* | Chrome *Cast desktop* | **Chromecast Audio for Windows** |
 |---|---|---|---|
-| Sound from desktop apps (Spotify, games, players…) | ❌ | ✅ | ✅ |
-| Works with audio-only speakers (Nest Mini, Nest Audio, Chromecast Audio) | ✅ | ❌ *(needs a screen)* | ✅ |
-| Needs a Chrome window open | ✅ | ✅ | ❌ |
-| Runs in the tray and starts with Windows | ❌ | ❌ | ✅ |
-| Mute the PC while casting, quality and delay settings | ❌ | ❌ | ✅ |
+| Sound from desktop apps (Spotify, games, players…) | No | Yes | Yes |
+| Works with audio-only speakers (Nest Mini, Nest Audio, Chromecast Audio) | Yes | No *(needs a screen)* | Yes |
+| Needs a Chrome window open | Yes | Yes | No |
+| Runs in the tray and starts with Windows | No | No | Yes |
+| Mute the PC while casting, quality and delay settings | No | No | Yes |
 
 ## FAQ
 
@@ -141,7 +145,8 @@ The wire formats follow Google's open-source reference implementation, [Open Scr
 | [`capture.py`](chromecast_audio/capture.py) | WASAPI loopback capture through COM |
 | [`caster.py`](chromecast_audio/caster.py) | Speaker discovery (mDNS) and the mirroring session |
 | [`engine.py`](chromecast_audio/engine.py) | Start/stop, reconnects, device changes, PC mute |
-| [`gui.py`](chromecast_audio/gui.py), [`tray.py`](chromecast_audio/tray.py) | Window and system tray |
+| [`gui.py`](chromecast_audio/gui.py) | Window and system tray (Qt / PySide6) |
+| [`ui/theme.py`](chromecast_audio/ui/theme.py), [`ui/widgets.py`](chromecast_audio/ui/widgets.py) | Design tokens and custom animated controls |
 
 ### Command line
 
@@ -153,6 +158,13 @@ The wire formats follow Google's open-source reference implementation, [Open Scr
 ```
 
 Settings and a log (`app.log`) live in `%APPDATA%\ChromecastAudio`.
+
+## Design
+
+The app and its website share one design system: graphite neutrals with a single *signal-mint* accent,
+the [Geist](https://vercel.com/font) typeface (SIL OFL) and [Phosphor](https://phosphoricons.com) icons (MIT),
+in dark and light themes. Tokens live in [`chromecast_audio/ui/theme.py`](chromecast_audio/ui/theme.py) and
+[`docs/assets/site.css`](docs/assets/site.css).
 
 ## Build from source
 
@@ -174,11 +186,9 @@ Releases are built for both architectures by [`.github/workflows/release.yml`](.
 
 ## More from PiCode Development
 
-- **[UtiloKit](https://utilokit.com)**: 200+ free online tools that run entirely in your browser
-  (calculators, converters, formatters, PDF and image utilities). No uploads, no accounts, no watermarks.
-  Source: [saivaibhavv/utilokit-tools](https://github.com/saivaibhavv/utilokit-tools).
-
-See **all our apps** at [saivaibhavv.github.io/picode-apps](https://saivaibhavv.github.io/picode-apps/). More are on the way.
+Chromecast Audio is one of a growing set of free, privacy-respecting apps by PiCode Development.
+See them all at **[saivaibhavv.github.io/picode-apps](https://saivaibhavv.github.io/picode-apps/)**. That includes
+[UtiloKit](https://utilokit.com): 200+ free online tools that run entirely in your browser.
 
 ## Contributing
 

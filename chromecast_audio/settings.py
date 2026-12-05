@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "delay_ms": 200,           # target playout delay negotiated with the speaker
     "silence_pc": True,
     "autostart": False,
+    "window_geometry": None,   # last window size/position (Qt saveGeometry, base64)
     "pc_muted_device": None,   # device name we muted; restored on next launch after a crash
 }
 

@@ -112,10 +112,9 @@ jobs:
           body: |
             ## Download
 
-            | Your PC | Installer (recommended) | MSI (IT / Intune) | Portable (no install) |
+            | Your PC | Installer (recommended) | MSI (IT / Intune / GPO) | Portable (no install) |
             |---|---|---|---|
-            | **Windows x64** (Intel / AMD) | `ChromecastAudio-${{ github.ref_name }}-x64-setup.exe` | `...-x64.msi` | `...-x64-portable.exe` |
-            | **Windows on ARM** (Snapdragon / Copilot+ PCs) | `ChromecastAudio-${{ github.ref_name }}-arm64-setup.exe` | `...-arm64.msi` | `...-arm64-portable.exe` |
+            | **Windows x64** (Intel / AMD) | [ChromecastAudio-x64-setup.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ChromecastAudio-x64-setup.exe) | [ChromecastAudio-x64.msi](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ChromecastAudio-x64.msi) | [ChromecastAudio-x64-portable.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ChromecastAudio-x64-portable.exe) |
+            | **Windows on ARM** (Snapdragon / Copilot+) | [ChromecastAudio-arm64-setup.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ChromecastAudio-arm64-setup.exe) | [ChromecastAudio-arm64.msi](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ChromecastAudio-arm64.msi) | [ChromecastAudio-arm64-portable.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/ChromecastAudio-arm64-portable.exe) |
 
-            Not sure? Settings → System → About → *System type*.
-            Checksums are in `SHA256SUMS.txt`.
+            Not sure which one? Settings › System › About › *System type*. Verify downloads with `SHA256SUMS.txt`.

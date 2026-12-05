@@ -1,188 +1,386 @@
-"""The app window (tkinter + Windows 11 style theme)."""
+"""The app window and system-tray icon (Qt / PySide6)."""
 
 from __future__ import annotations
 
 import ctypes
 import logging
 import os
-import queue
+import sys
 import threading
 import time
-import tkinter as tk
 import webbrowser
 import zlib
-from tkinter import ttk
+
+import qtawesome as qta
+from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QScrollArea,
+    QSlider,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+)
 
 from . import APP_NAME, COMPANY, MORE_APPS_URL, REPO_URL, __version__, autostart, resource_path
 from .capture import list_output_devices
 from .engine import BITRATES, DELAYS, Engine, allow_through_firewall
 from .settings import Settings
-from .tray import Tray
+from .ui import theme
+from .ui.widgets import (
+    LevelMeter,
+    PrimaryButton,
+    SegmentedControl,
+    SettingRow,
+    StatusPill,
+    ToggleSwitch,
+    caption,
+    card,
+    divider,
+)
 
 log = logging.getLogger(__name__)
 
-PAD = 16
+W = QFont.Weight
 
 
-def _windows_uses_light_theme() -> bool:
+def icon(name: str, color: str | None = None) -> QIcon:
+    """Phosphor icon in a theme colour. An unknown name falls back to a neutral
+    glyph instead of raising, so an icon can never break a state update."""
+    kwargs = dict(color=color or theme.TEXT_2, color_disabled=theme.TEXT_3)
     try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
-            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
-    except OSError:
-        return True
+        return qta.icon(name, **kwargs)
+    except Exception:
+        log.warning("Unknown icon %r", name)
+        return qta.icon("ph.info", **kwargs)
 
 
-class App:
-    def __init__(self, root: tk.Tk, start_hidden: bool = False):
-        self.root = root
+class Bridge(QObject):
+    """Carries engine / OS-thread events onto the Qt thread."""
+    event = Signal(str, object)
+
+
+class MainWindow(QWidget):
+    def __init__(self, bridge: Bridge, start_hidden: bool):
+        super().__init__()
+        self.bridge = bridge
         self.settings = Settings()
-        self.events: queue.Queue = queue.Queue()
-        self.engine = Engine(self.settings, lambda kind, **data: self.events.put((kind, data)))
+        self.engine = Engine(self.settings, lambda kind, **data: bridge.event.emit(kind, data))
+        bridge.event.connect(self._on_event)
 
         self.speakers: list = []
         self.sources: list[str] = [""]
         self.state = "idle"
-        self.autostart_done = False
+        self.volume = 50
         self.volume_touched = 0.0
-        self.volume_job = None
-        self.closing = False
+        self.autostart_done = False
         self.pending_switch: str | None = None
+        self.quitting = False
         self.hidden_hint_shown = False
+        self.status_is_error = False
 
-        # Plain mirrors of the window state, read by the tray thread.
-        self.speaker_name = self.settings["speaker_name"] or ""
-        self.selected_uuid = self.settings["speaker_uuid"]
-        self.silence_on = bool(self.settings["silence_pc"])
-        self.autostart_on = bool(self.settings["autostart"])
-        self.volume = 50.0
-        autostart.repair()
-        self.start_with_windows = autostart.is_enabled()
-
+        self.setObjectName("Root")
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(QIcon(resource_path("assets/icon.ico")))
+        self.wide = None
         self._build()
+        self._restore_geometry()
         self._load_sources()
-        self.tray = Tray(self, lambda action, arg=None: self.events.put(("tray", {"action": action, "arg": arg})))
-        self.tray.start()
-        self._refresh_tray()
+
+        self.tray = TrayIcon(self)
+        self.tray.show()
+        QTimer.singleShot(2500, promote_tray_icon)
+
+        autostart.repair()
+        self.startup_switch.setChecked(autostart.is_enabled())
         self.engine.start_discovery()
-        self.root.after(100, self._poll)
-        self.root.after(15000, self._autostart_timeout)
-        self.root.protocol("WM_DELETE_WINDOW", self._hide_to_tray)
-        if start_hidden:
-            self.root.withdraw()
-
-    # ------------------------------------------------------------- layout
-    def _build(self) -> None:
-        r = self.root
-        r.title(APP_NAME)
-        r.resizable(False, False)
-        style = ttk.Style()
-        light = _windows_uses_light_theme()
-        try:
-            import sv_ttk
-
-            sv_ttk.set_theme("light" if light else "dark")
-        except Exception:
-            pass
-        muted_fg = "#6b6b6b" if light else "#a0a0a0"
-        style.configure("Title.TLabel", font=("Segoe UI Semibold", 16))
-        style.configure("Sub.TLabel", font=("Segoe UI", 9), foreground=muted_fg)
-        style.configure("Field.TLabel", font=("Segoe UI", 10))
-        style.configure("Status.TLabel", font=("Segoe UI", 10))
-        style.configure("Error.TLabel", font=("Segoe UI", 10), foreground="#d13438" if light else "#ff99a4")
-        style.configure("Big.Accent.TButton", font=("Segoe UI Semibold", 11))
-
-        outer = ttk.Frame(r, padding=(PAD + 4, PAD, PAD + 4, PAD))
-        outer.grid(sticky="nsew")
-        outer.columnconfigure(1, weight=1)
-
-        ttk.Label(outer, text=APP_NAME, style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
-        ttk.Label(outer, text="Play everything on this PC through your Google Cast speaker",
-                  style="Sub.TLabel").grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, PAD))
-
-        def field(row, text):
-            ttk.Label(outer, text=text, style="Field.TLabel").grid(row=row, column=0, sticky="w",
-                                                                  padx=(0, 12), pady=6)
-
-        field(2, "Speaker")
-        self.speaker_var = tk.StringVar(value="Looking for speakers…")
-        self.speaker_box = ttk.Combobox(outer, textvariable=self.speaker_var, state="readonly", width=38)
-        self.speaker_box.grid(row=2, column=1, sticky="ew", pady=6)
-        self.speaker_box.bind("<<ComboboxSelected>>", lambda _e: self._sync_selected())
-        self.refresh_btn = ttk.Button(outer, text="⟳", width=3, command=self._refresh)
-        self.refresh_btn.grid(row=2, column=2, padx=(8, 0), pady=6)
-
-        field(3, "Play from")
-        self.source_var = tk.StringVar()
-        self.source_box = ttk.Combobox(outer, textvariable=self.source_var, state="readonly", width=38)
-        self.source_box.grid(row=3, column=1, columnspan=2, sticky="ew", pady=6)
-
-        field(4, "Quality")
-        self.bitrate_keys = list(BITRATES)
-        self.quality_box = ttk.Combobox(outer, state="readonly", values=list(BITRATES.values()), width=38)
-        self.quality_box.grid(row=4, column=1, columnspan=2, sticky="ew", pady=6)
-        b = self.settings["bitrate"]
-        self.quality_box.current(self.bitrate_keys.index(b) if b in self.bitrate_keys else 1)
-
-        field(5, "Delay")
-        self.delay_keys = list(DELAYS)
-        self.delay_box = ttk.Combobox(outer, state="readonly", values=list(DELAYS.values()), width=38)
-        self.delay_box.grid(row=5, column=1, columnspan=2, sticky="ew", pady=6)
-        dl = self.settings["delay_ms"]
-        self.delay_box.current(self.delay_keys.index(dl) if dl in self.delay_keys else 1)
-
-        self.silence_var = tk.BooleanVar(value=bool(self.settings["silence_pc"]))
-        ttk.Checkbutton(outer, text="Mute this PC while casting (no echo)", variable=self.silence_var,
-                        command=self._on_silence_toggle).grid(row=6, column=0, columnspan=3, sticky="w",
-                                                              pady=(10, 2))
-        self.autostart_var = tk.BooleanVar(value=bool(self.settings["autostart"]))
-        ttk.Checkbutton(outer, text="Start casting to this speaker when the app opens",
-                        variable=self.autostart_var, command=self._on_autostart_toggle
-                        ).grid(row=7, column=0, columnspan=3, sticky="w", pady=2)
-        self.startup_var = tk.BooleanVar(value=self.start_with_windows)
-        ttk.Checkbutton(outer, text="Open when Windows starts (in the system tray)",
-                        variable=self.startup_var, command=self._on_startup_toggle
-                        ).grid(row=8, column=0, columnspan=3, sticky="w", pady=2)
-
-        field(9, "Volume")
-        vol_row = ttk.Frame(outer)
-        vol_row.grid(row=9, column=1, columnspan=2, sticky="ew", pady=(10, 6))
-        vol_row.columnconfigure(0, weight=1)
-        self.volume_var = tk.DoubleVar(value=50)
-        self.volume_scale = ttk.Scale(vol_row, from_=0, to=100, variable=self.volume_var,
-                                      command=self._on_volume_drag)
-        self.volume_scale.grid(row=0, column=0, sticky="ew")
-        self.volume_label = ttk.Label(vol_row, text="—", width=5, anchor="e")
-        self.volume_label.grid(row=0, column=1, padx=(8, 0))
-
-        self.cast_btn = ttk.Button(outer, text="Start casting", style="Big.Accent.TButton",
-                                   command=self._toggle)
-        self.cast_btn.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(PAD, 10), ipady=6)
-
-        self.status_var = tk.StringVar(value="Looking for speakers on your network…")
-        self.status_label = ttk.Label(outer, textvariable=self.status_var, style="Status.TLabel",
-                                      wraplength=420, justify="left")
-        self.status_label.grid(row=11, column=0, columnspan=3, sticky="w")
-
-        self.fw_frame = ttk.Frame(outer)
-        self.fw_frame.grid(row=12, column=0, columnspan=3, sticky="ew", pady=(10, 0))
-        ttk.Label(self.fw_frame, text="The speaker isn't answering this PC. Allow the app through "
-                                      "Windows Firewall, then start again.",
-                  style="Sub.TLabel", wraplength=300, justify="left").grid(row=0, column=0, sticky="w")
-        ttk.Button(self.fw_frame, text="Allow in firewall", command=self._fix_firewall).grid(
-            row=0, column=1, padx=(10, 0))
-        self.fw_frame.grid_remove()
-
-        ttk.Label(outer, text=f"v{__version__} · {COMPANY} · Uses Google Cast audio mirroring, like Chrome's "
-                       "Cast tab. Closing the window keeps it in the tray.",
-                  style="Sub.TLabel", wraplength=440, justify="left"
-                  ).grid(row=13, column=0, columnspan=3, sticky="w", pady=(PAD, 0))
-
+        QTimer.singleShot(15000, lambda: setattr(self, "autostart_done", True))
         self._apply_state()
+        if not start_hidden:
+            self.show()
+            self.fade_in()
 
-    # ------------------------------------------------------------ helpers
+    # ------------------------------------------------------------------ layout
+    def _build(self) -> None:
+        # Resizable window: content scrolls when the window is shorter than it.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("Scroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer.addWidget(self.scroll)
+        content = QWidget()
+        content.setObjectName("Root")
+        self.scroll.setWidget(content)
+        self.setMinimumSize(400, 360)
+
+        root = QVBoxLayout(content)
+        root.setContentsMargins(24, 22, 24, 18)
+        root.setSpacing(14)
+
+        # Header
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        tile = QLabel()
+        tile.setObjectName("AppTile")
+        tile.setFixedSize(40, 40)
+        tile.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tile.setPixmap(icon("ph.speaker-high-fill", theme.ACCENT).pixmap(22, 22))
+        head.addWidget(tile)
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
+        title = QLabel(APP_NAME)
+        title.setFont(theme.font(14.5, W.DemiBold, spacing=-1.5))
+        subtitle = QLabel("Play everything on this PC through a Cast speaker")
+        subtitle.setProperty("role", "secondary")
+        subtitle.setWordWrap(True)
+        subtitle.setFont(theme.font(9))
+        titles.addWidget(title)
+        titles.addWidget(subtitle)
+        head.addLayout(titles, 1)
+        self.pill = StatusPill()
+        self.pill.set_state("idle")
+        head.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignTop)
+        root.addLayout(head)
+
+        # Speaker card
+        c1 = card()
+        l1 = QVBoxLayout(c1)
+        l1.setContentsMargins(18, 16, 18, 18)
+        l1.setSpacing(10)
+        cap_row = QHBoxLayout()
+        cap_row.addWidget(caption("Speaker"))
+        cap_row.addStretch(1)
+        self.bars = LevelMeter(lambda: self.engine.levels)
+        cap_row.addWidget(self.bars)
+        l1.addLayout(cap_row)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.speaker_box = self._combo()
+        self.speaker_box.activated.connect(lambda _i: self._sync_selected())
+        self.speaker_box.setAccessibleName("Speaker")
+        row.addWidget(self.speaker_box, 1)
+        self.refresh_btn = QPushButton()
+        self.refresh_btn.setProperty("variant", "icon")
+        self.refresh_btn.setIcon(icon("ph.arrows-clockwise"))
+        self.refresh_btn.setToolTip("Search for speakers again")
+        self.refresh_btn.setAccessibleName("Refresh speakers")
+        self.refresh_btn.clicked.connect(self._refresh)
+        row.addWidget(self.refresh_btn)
+        l1.addLayout(row)
+
+        self.cast_btn = PrimaryButton("Start casting")
+        self.cast_btn.clicked.connect(self._toggle)
+        l1.addSpacing(4)
+        l1.addWidget(self.cast_btn)
+
+        vol = QHBoxLayout()
+        vol.setSpacing(10)
+        self.vol_icon = QLabel()
+        self.vol_icon.setPixmap(icon("ph.speaker-high").pixmap(18, 18))
+        vol.addWidget(self.vol_icon)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, 100)
+        self.slider.setValue(50)
+        self.slider.setAccessibleName("Speaker volume")
+        self.slider.valueChanged.connect(self._on_slider)
+        vol.addWidget(self.slider, 1)
+        self.vol_value = QLabel("—")
+        self.vol_value.setProperty("role", "value")
+        self.vol_value.setFixedWidth(36)
+        self.vol_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        vol.addWidget(self.vol_value)
+        l1.addSpacing(2)
+        l1.addLayout(vol)
+        self.c1 = c1
+        self.cards = QGridLayout()
+        self.cards.setSpacing(14)
+        root.addLayout(self.cards)
+
+        # Audio card
+        c2 = card()
+        g = QGridLayout(c2)
+        g.setContentsMargins(18, 16, 18, 18)
+        g.setHorizontalSpacing(16)
+        g.setVerticalSpacing(12)
+        g.addWidget(caption("Audio"), 0, 0, 1, 2)
+        self.source_box = self._combo()
+        self.source_box.setAccessibleName("Play from")
+        self.quality_box = self._combo()
+        self.quality_box.setAccessibleName("Quality")
+        self.bitrate_keys = list(BITRATES)
+        for b in self.bitrate_keys:
+            self.quality_box.addItem(BITRATES[b])
+        b = self.settings["bitrate"]
+        self.quality_box.setCurrentIndex(self.bitrate_keys.index(b) if b in self.bitrate_keys else 1)
+        self.delay_keys = list(DELAYS)
+        dl = self.settings["delay_ms"]
+        self.delay_seg = SegmentedControl([f"{k / 1000:g} s" for k in self.delay_keys],
+                                          self.delay_keys.index(dl) if dl in self.delay_keys else 1)
+        self.delay_seg.setAccessibleName("Delay")
+        for r, (label, widget, hint) in enumerate([
+            ("Play from", self.source_box, None),
+            ("Quality", self.quality_box, None),
+            ("Delay", self.delay_seg, "Speaker buffer. Longer is steadier on weak Wi-Fi."),
+        ], start=1):
+            lbl = QLabel(label)
+            lbl.setProperty("role", "secondary")
+            g.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignVCenter)
+            g.addWidget(widget, r, 1)
+            if hint:
+                widget.setToolTip(hint)
+        g.setColumnStretch(1, 1)
+        self.c2 = c2
+
+        # General card
+        c3 = card()
+        l3 = QVBoxLayout(c3)
+        l3.setContentsMargins(18, 16, 18, 16)
+        l3.setSpacing(12)
+        l3.addWidget(caption("General"))
+        self.silence_switch = ToggleSwitch(bool(self.settings["silence_pc"]))
+        self.silence_switch.toggled.connect(self._on_silence)
+        l3.addWidget(SettingRow("Mute this PC while casting", self.silence_switch,
+                                "Avoids hearing the sound twice."))
+        l3.addWidget(divider())
+        self.autocast_switch = ToggleSwitch(bool(self.settings["autostart"]))
+        self.autocast_switch.toggled.connect(lambda on: self.settings.update(autostart=on))
+        l3.addWidget(SettingRow("Cast when the app opens", self.autocast_switch,
+                                "Reconnects to the last speaker automatically."))
+        l3.addWidget(divider())
+        self.startup_switch = ToggleSwitch(False)
+        self.startup_switch.toggled.connect(self._on_startup)
+        l3.addWidget(SettingRow("Open when Windows starts", self.startup_switch,
+                                "Starts quietly in the system tray."))
+        self.c3 = c3
+        self._arrange(False)
+
+        # Status + firewall banner
+        st = QHBoxLayout()
+        st.setSpacing(8)
+        self.status_icon = QLabel()
+        st.addWidget(self.status_icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setProperty("role", "secondary")
+        st.addWidget(self.status, 1)
+        root.addLayout(st)
+        self._set_status("Looking for speakers on your network…", "ph.magnifying-glass")
+
+        self.banner = card()
+        self.banner.setObjectName("Banner")
+        bl = QHBoxLayout(self.banner)
+        bl.setContentsMargins(14, 12, 12, 12)
+        bl.setSpacing(10)
+        warn = QLabel()
+        warn.setPixmap(icon("ph.shield-warning", theme.WARN).pixmap(18, 18))
+        bl.addWidget(warn, 0, Qt.AlignmentFlag.AlignTop)
+        bt = QLabel("The speaker isn't answering. Windows Firewall may be blocking this app.")
+        bt.setWordWrap(True)
+        bl.addWidget(bt, 1)
+        fw = QPushButton("Allow")
+        fw.clicked.connect(self._fix_firewall)
+        bl.addWidget(fw)
+        self.banner.hide()
+        root.addWidget(self.banner)
+
+        # Footer (pinned to the bottom when the window is taller than the content)
+        root.addStretch(1)
+        foot = QHBoxLayout()
+        foot.setSpacing(6)
+        brand = QPushButton(f"  {COMPANY}")
+        brand.setProperty("variant", "link")
+        brand.setIcon(QIcon(resource_path("assets/picode-logo.png")))
+        brand.setIconSize(QSize(14, 14))
+        brand.setToolTip("More apps by PiCode Development")
+        brand.setCursor(Qt.CursorShape.PointingHandCursor)
+        brand.clicked.connect(lambda: webbrowser.open(MORE_APPS_URL))
+        foot.addWidget(brand)
+        foot.addStretch(1)
+        helpb = QPushButton("Help")
+        helpb.setProperty("variant", "link")
+        helpb.setCursor(Qt.CursorShape.PointingHandCursor)
+        helpb.clicked.connect(lambda: webbrowser.open(REPO_URL))
+        foot.addWidget(helpb)
+        ver = QLabel(f"v{__version__}")
+        ver.setProperty("role", "muted")
+        foot.addWidget(ver)
+        root.addLayout(foot)
+
+    # ------------------------------------------------------- responsive layout
+    WIDE_AT = 900
+
+    def _arrange(self, wide: bool) -> None:
+        """One column normally; speaker card beside the settings when wide."""
+        if wide == self.wide:
+            return
+        self.wide = wide
+        for c in (self.c1, self.c2, self.c3):
+            self.cards.removeWidget(c)
+        if wide:
+            self.cards.addWidget(self.c1, 0, 0)
+            self.cards.addWidget(self.c2, 0, 1)
+            self.cards.addWidget(self.c3, 1, 0, 1, 2)
+            self.cards.setColumnStretch(0, 1)
+            self.cards.setColumnStretch(1, 1)
+        else:
+            self.cards.addWidget(self.c1, 0, 0)
+            self.cards.addWidget(self.c2, 1, 0)
+            self.cards.addWidget(self.c3, 2, 0)
+            self.cards.setColumnStretch(1, 0)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        self._arrange(self.width() >= self.WIDE_AT)
+        super().resizeEvent(e)
+
+    def _restore_geometry(self) -> None:
+        """Last size/position if saved and still on a screen; otherwise fit the current screen."""
+        from PySide6.QtCore import QByteArray
+
+        saved = self.settings["window_geometry"]
+        if saved and self.restoreGeometry(QByteArray.fromBase64(saved.encode())):
+            screen = QApplication.screenAt(self.geometry().center())
+            if screen is not None:
+                return
+        avail = (QApplication.primaryScreen() or self.screen()).availableGeometry()
+        w = min(540, avail.width() - 40)
+        h = min(self.scroll.widget().sizeHint().height() + 2, avail.height() - 60)
+        self.resize(w, h)
+        self.move(avail.center().x() - w // 2, avail.top() + max(20, (avail.height() - h) // 2))
+
+    def _save_geometry(self) -> None:
+        self.settings.update(window_geometry=bytes(self.saveGeometry().toBase64()).decode())
+
+    # ---------------------------------------------------------------- helpers
+    @staticmethod
+    def _combo() -> QComboBox:
+        """Combo box with a stable width: long device names are elided, not stretched."""
+        box = QComboBox()
+        box.setIconSize(QSize(16, 16))
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.setMinimumContentsLength(16)
+        box.view().setTextElideMode(Qt.TextElideMode.ElideRight)
+        return box
+
+    def _set_status(self, text: str, icon_name: str = "ph.info", error: bool = False) -> None:
+        self.status_is_error = error
+        self.status.setText(text)
+        self.status.setProperty("role", "error" if error else "secondary")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+        color = theme.ERROR if error else (theme.ACCENT if self.state == "casting" else theme.TEXT_3)
+        self.status_icon.setPixmap(icon(icon_name, color).pixmap(16, 16))
+
     def _load_sources(self) -> None:
         try:
             default, names = list_output_devices()
@@ -190,218 +388,179 @@ class App:
             log.warning("Listing output devices failed: %s", e)
             default, names = "", []
         self.sources = [""] + names
-        labels = [f"Windows default ({default})" if default else "Windows default"] + names
-        self.source_box.configure(values=labels)
+        self.source_box.clear()
+        self.source_box.addItem(icon("ph.monitor"), f"Windows default · {default}" if default else "Windows default")
+        for n in names:
+            self.source_box.addItem(icon("ph.speaker-simple-low"), n)
         saved = self.settings["source"] or ""
-        idx = self.sources.index(saved) if saved in self.sources else 0
-        self.source_box.current(idx)
+        self.source_box.setCurrentIndex(self.sources.index(saved) if saved in self.sources else 0)
 
-    def _selected_source(self) -> str:
-        i = self.source_box.current()
-        return self.sources[i] if 0 <= i < len(self.sources) else ""
+    def selected_speaker(self):
+        i = self.speaker_box.currentIndex()
+        return self.speakers[i] if self.speakers and 0 <= i < len(self.speakers) else None
 
-    def _selected_bitrate(self) -> int:
-        i = self.quality_box.current()
-        return self.bitrate_keys[i] if 0 <= i < len(self.bitrate_keys) else 192000
+    @property
+    def selected_uuid(self) -> str | None:
+        sp = self.selected_speaker()
+        return sp.uuid if sp else self.settings["speaker_uuid"]
 
-    def _selected_delay(self) -> int:
-        i = self.delay_box.current()
-        return self.delay_keys[i] if 0 <= i < len(self.delay_keys) else 200
+    @property
+    def speaker_name(self) -> str:
+        sp = self.selected_speaker()
+        return sp.name if sp else (self.settings["speaker_name"] or "")
 
-    def _selected_speaker(self):
-        i = self.speaker_box.current()
-        return self.speakers[i] if 0 <= i < len(self.speakers) else None
+    def _sync_selected(self) -> None:
+        self.tray.refresh()
 
     def _update_speakers(self) -> None:
-        current = self._selected_speaker()
-        keep_uuid = current.uuid if current else self.settings["speaker_uuid"]
+        keep = self.selected_uuid
         self.speakers = self.engine.speakers()
-        labels = [s.label for s in self.speakers]
-        self.speaker_box.configure(values=labels)
+        self.speaker_box.clear()
         if not self.speakers:
-            self.speaker_var.set("No speakers found yet…")
-            if self.state == "idle":
-                self.status_var.set("Looking for speakers… Make sure the speaker and this PC are on "
-                                    "the same Wi-Fi network.")
+            self.speaker_box.addItem(icon("ph.magnifying-glass"), "Searching for speakers…")
+            if self.state == "idle" and not self.status_is_error:
+                self._set_status("Looking for speakers. The PC and the speaker must be on the same network.",
+                                 "ph.magnifying-glass")
             self._apply_state()
             return
-        idx = next((i for i, s in enumerate(self.speakers) if s.uuid == keep_uuid), None)
+        for s in self.speakers:
+            self.speaker_box.addItem(icon("ph.speaker-simple-high" if s.is_group else "ph.speaker-high"), s.label)
+        idx = next((i for i, s in enumerate(self.speakers) if s.uuid == keep), None)
         if idx is None:
-            name = self.settings["speaker_name"]
-            idx = next((i for i, s in enumerate(self.speakers) if s.name == name), 0)
-        self.speaker_box.current(idx)
-        self._sync_selected()
-        if self.state == "idle" and self.status_label.cget("style") != "Error.TLabel":
+            idx = next((i for i, s in enumerate(self.speakers) if s.name == self.settings["speaker_name"]), 0)
+        self.speaker_box.setCurrentIndex(idx)
+        if self.state == "idle" and not self.status_is_error:
             n = len(self.speakers)
-            self.status_var.set(f"Found {n} speaker{'s' if n != 1 else ''}. Ready to cast.")
+            self._set_status(f"{n} speaker{'s' if n != 1 else ''} found. Ready to cast.", "ph.check-circle")
         self._apply_state()
-        if (self.autostart_var.get() and not self.autostart_done and self.state == "idle"
+        if (self.autocast_switch.isChecked() and not self.autostart_done and self.state == "idle"
                 and self.speakers[idx].uuid == self.settings["speaker_uuid"]):
             self.autostart_done = True
             self._start()
 
-    def _sync_selected(self) -> None:
-        sp = self._selected_speaker()
-        if sp is not None and self.state == "idle":
-            self.selected_uuid, self.speaker_name = sp.uuid, sp.name
-        self._refresh_tray()
-
-    def _refresh_tray(self) -> None:
-        if not hasattr(self, "tray"):
-            return
-        if self.state == "casting":
-            tip = f"{APP_NAME}: casting to {self.speaker_name}"
-        elif self.state == "starting":
-            tip = f"{APP_NAME}: connecting to {self.speaker_name}"
-        else:
-            tip = f"{APP_NAME}: not casting"
-        self.tray.refresh(tip)
-
-    def _autostart_timeout(self) -> None:
-        self.autostart_done = True
-
     def _apply_state(self) -> None:
-        busy = self.state != "idle"
-        combo_state = "disabled" if busy else "readonly"
-        for box in (self.speaker_box, self.source_box, self.quality_box, self.delay_box):
-            box.configure(state=combo_state)
-        self.refresh_btn.configure(state="disabled" if busy else "normal")
-        if self.state == "idle":
-            self.cast_btn.configure(text="Start casting",
-                                    state="normal" if self.speakers else "disabled")
+        idle = self.state == "idle"
+        for w in (self.speaker_box, self.source_box, self.quality_box, self.delay_seg, self.refresh_btn):
+            w.setEnabled(idle and (w is not self.speaker_box or bool(self.speakers)))
+        if idle:
+            self.cast_btn.set_variant("primary", "Start casting", "ph.play-fill")
+            self.cast_btn.setEnabled(bool(self.speakers))
         elif self.state == "starting":
-            self.cast_btn.configure(text="Cancel", state="normal")
+            self.cast_btn.set_variant("stop", "Cancel", "ph.x-bold")
+            self.cast_btn.setEnabled(True)
         else:
-            self.cast_btn.configure(text="Stop casting", state="normal")
-        self.volume_scale.configure(state="normal" if self.state == "casting" else "disabled")
-        if self.state != "casting":
-            self.volume_label.configure(text="—")
-        self._refresh_tray()
+            self.cast_btn.set_variant("stop", "Stop casting", "ph.stop-fill")
+            self.cast_btn.setEnabled(True)
+        live = self.state == "casting"
+        self.bars.set_active(live)
+        self.slider.setEnabled(live)
+        self.vol_value.setText(f"{self.volume}%" if live else "—")
+        self.pill.set_state(self.state)
+        if hasattr(self, "tray"):
+            self.tray.refresh()
 
-    # ------------------------------------------------------------ actions
+    # ---------------------------------------------------------------- actions
     def _toggle(self) -> None:
         if self.state == "idle":
             self._start()
         else:
             self.engine.stop()
-            self.status_var.set("Stopping…")
+            self._set_status("Stopping…", "ph.hourglass")
 
     def _start(self) -> None:
-        speaker = self._selected_speaker()
-        if speaker is None:
+        sp = self.selected_speaker()
+        if sp is None:
             return
-        self.status_label.configure(style="Status.TLabel")
-        self.fw_frame.grid_remove()
-        self.selected_uuid, self.speaker_name = speaker.uuid, speaker.name
-        self.engine.start(speaker.uuid, self._selected_source(), self._selected_bitrate(),
-                          self._selected_delay(), self.silence_var.get())
+        self.banner.hide()
+        i = self.source_box.currentIndex()
+        self.engine.start(sp.uuid, self.sources[i] if 0 <= i < len(self.sources) else "",
+                          self.bitrate_keys[self.quality_box.currentIndex()],
+                          self.delay_keys[self.delay_seg.index], self.silence_switch.isChecked())
 
     def _refresh(self) -> None:
-        self.status_label.configure(style="Status.TLabel")
-        self.status_var.set("Searching for speakers…")
+        self._set_status("Searching for speakers…", "ph.magnifying-glass")
         self._load_sources()
         self.engine.refresh_speakers()
 
-    def _on_silence_toggle(self) -> None:
-        self.silence_on = self.silence_var.get()
-        self.settings.update(silence_pc=self.silence_on)
-        self.engine.set_silence_pc(self.silence_on)
-        self._refresh_tray()
+    def _on_slider(self, v: int) -> None:
+        self.volume = v
+        if self.state == "casting":
+            self.volume_touched = time.monotonic()
+            self.vol_value.setText(f"{v}%")
+            self.engine.set_volume(v / 100)
 
-    def _on_autostart_toggle(self) -> None:
-        self.autostart_on = self.autostart_var.get()
-        self.settings.update(autostart=self.autostart_on)
-        self._refresh_tray()
-
-    def _on_startup_toggle(self) -> None:
-        try:
-            autostart.set_enabled(self.startup_var.get())
-        except OSError as e:
-            self.status_label.configure(style="Error.TLabel")
-            self.status_var.set(f"Couldn't change the Windows startup setting: {e}")
-        self.start_with_windows = autostart.is_enabled()
-        self.startup_var.set(self.start_with_windows)
-        self._refresh_tray()
-
-    def _on_volume_drag(self, _value) -> None:
+    def set_volume(self, pct: int) -> None:
         self.volume_touched = time.monotonic()
-        level = self.volume_var.get()
-        self.volume = level
-        self.volume_label.configure(text=f"{level:.0f}%")
-        if self.volume_job:
-            self.root.after_cancel(self.volume_job)
-        self.volume_job = self.root.after(120, lambda: self.engine.set_volume(self.volume_var.get() / 100))
+        self.slider.setValue(pct)
+
+    def _on_silence(self, on: bool) -> None:
+        self.settings.update(silence_pc=on)
+        self.engine.set_silence_pc(on)
+
+    def _on_startup(self, on: bool) -> None:
+        try:
+            autostart.set_enabled(on)
+        except OSError as e:
+            self._set_status(f"Couldn't change the Windows startup setting: {e}", "ph.warning-circle", error=True)
+        real = autostart.is_enabled()
+        if real != on:
+            self.startup_switch.blockSignals(True)
+            self.startup_switch.setChecked(real)
+            self.startup_switch.blockSignals(False)
 
     def _fix_firewall(self) -> None:
         if allow_through_firewall():
-            self.status_label.configure(style="Status.TLabel")
-            self.status_var.set("Firewall rule added (if you approved the prompt). Start casting again.")
-            self.fw_frame.grid_remove()
+            self.banner.hide()
+            self._set_status("Firewall rule added. Start casting again.", "ph.shield-check")
         else:
-            self.status_var.set("The firewall change was cancelled.")
+            self._set_status("The firewall change was cancelled.", "ph.info")
 
-    def _show(self) -> None:
-        self.root.deiconify()
-        self.root.state("normal")
-        self.root.lift()
-        self.root.attributes("-topmost", True)
-        self.root.after(200, lambda: self.root.attributes("-topmost", False))
-        self.root.focus_force()
+    def select_speaker(self, uuid: str) -> None:
+        idx = next((i for i, s in enumerate(self.speakers) if s.uuid == uuid), None)
+        if idx is None:
+            return
+        if self.state == "idle":
+            self.speaker_box.setCurrentIndex(idx)
+            self._sync_selected()
+        elif uuid != self.selected_uuid:
+            self.pending_switch = uuid          # stop, then start on the new speaker
+            self.engine.stop()
 
-    def _hide_to_tray(self) -> None:
-        self.root.withdraw()
+    def show_window(self) -> None:
+        was_hidden = not self.isVisible()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        if was_hidden:
+            self.fade_in()
+
+    def fade_in(self) -> None:
+        self.setWindowOpacity(0.0)
+        self._fade = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade.setDuration(180)
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade.start()
+
+    def closeEvent(self, e) -> None:  # noqa: N802 - closing keeps the app in the tray
+        if self.quitting:
+            e.accept()
+            return
+        e.ignore()
+        self._save_geometry()
+        self.hide()
         if not self.hidden_hint_shown:
             self.hidden_hint_shown = True
-            self.tray.notify("Still running in the system tray. Right-click the icon for controls, "
-                             "or choose Quit there to exit.")
+            self.tray.notify("Still running in the system tray. Right-click the icon for controls.")
 
-    def _on_tray(self, action: str, arg) -> None:
-        if action == "show":
-            self._show()
-        elif action == "toggle":
-            self._toggle()
-        elif action == "select_speaker":
-            idx = next((i for i, s in enumerate(self.speakers) if s.uuid == arg), None)
-            if idx is None:
-                return
-            if self.state == "idle":
-                self.speaker_box.current(idx)
-                self._sync_selected()
-            elif arg != self.selected_uuid:
-                self.pending_switch = arg       # stop, then start on the new speaker
-                self.engine.stop()
-        elif action == "refresh":
-            if self.state == "idle":
-                self._refresh()
-        elif action == "volume":
-            self.volume_touched = time.monotonic()
-            self.volume = float(arg)
-            self.volume_var.set(arg)
-            self.volume_label.configure(text=f"{arg}%")
-            self.engine.set_volume(arg / 100)
-            self._refresh_tray()
-        elif action == "silence_pc":
-            self.silence_var.set(not self.silence_var.get())
-            self._on_silence_toggle()
-        elif action == "start_with_windows":
-            self.startup_var.set(not self.startup_var.get())
-            self._on_startup_toggle()
-        elif action == "autostart_cast":
-            self.autostart_var.set(not self.autostart_var.get())
-            self._on_autostart_toggle()
-        elif action == "help":
-            webbrowser.open(REPO_URL)
-        elif action == "more_apps":
-            webbrowser.open(MORE_APPS_URL)
-        elif action == "quit":
-            self._quit()
-
-    def _quit(self) -> None:
-        if self.closing:
+    def quit(self) -> None:
+        if self.quitting:
             return
-        self.closing = True
-        self.status_var.set("Closing…")
-        self.cast_btn.configure(state="disabled")
+        self.quitting = True
+        if self.isVisible():
+            self._save_geometry()
+        self._set_status("Closing…", "ph.hourglass")
         done = threading.Event()
 
         def shutdown():
@@ -414,74 +573,220 @@ class App:
 
         def wait():
             if done.is_set():
-                self.tray.stop()
-                self.root.destroy()
+                self.tray.hide()
+                QApplication.quit()
             else:
-                self.root.after(100, wait)
+                QTimer.singleShot(100, wait)
 
         wait()
 
-    # -------------------------------------------------------- engine events
-    def _poll(self) -> None:
-        try:
-            while True:
-                kind, data = self.events.get_nowait()
-                self._handle(kind, data)
-        except queue.Empty:
-            pass
-        if not self.closing:
-            self.root.after(100, self._poll)
-
-    def _handle(self, kind: str, data: dict) -> None:
-        if self.closing:
+    # ---------------------------------------------------------- engine events
+    def _on_event(self, kind: str, data: dict) -> None:
+        if self.quitting:
             return
-        if kind == "tray":
-            self._on_tray(data["action"], data["arg"])
-        elif kind == "show":
-            self._show()
+        if kind == "show":
+            self.show_window()
         elif kind == "speakers":
             self._update_speakers()
         elif kind == "state":
             previous, self.state = self.state, data["state"]
-            hidden = self.root.state() == "withdrawn"
+            if not (self.state == "idle" and self.status_is_error):
+                ico = {"starting": "ph.spinner-gap", "casting": "ph.broadcast"}.get(self.state, "ph.info")
+                self._set_status(data["message"], ico)
+            self._apply_state()
             if self.state == "idle" and self.pending_switch:
                 uuid, self.pending_switch = self.pending_switch, None
-                idx = next((i for i, s in enumerate(self.speakers) if s.uuid == uuid), None)
-                if idx is not None:
-                    self.speaker_box.current(idx)
-                    self._sync_selected()
-                    self.root.after(300, self._start)
+                self.select_speaker(uuid)
+                QTimer.singleShot(300, self._start)
             elif self.state == "idle" and previous == "casting" and data["message"] != "Stopped":
                 self.tray.notify(data["message"])
-            elif self.state == "casting" and previous == "starting" and hidden:
+            elif self.state == "casting" and previous == "starting" and not self.isVisible():
                 self.tray.notify(f"Casting to {self.speaker_name}")
-            if self.status_label.cget("style") != "Error.TLabel" or self.state != "idle":
-                self.status_label.configure(style="Status.TLabel")
-                self.status_var.set(data["message"])
-            self._apply_state()
         elif kind == "status":
-            self.status_label.configure(style="Status.TLabel")
-            self.status_var.set(data["message"])
+            self._set_status(data["message"], "ph.broadcast" if self.state == "casting" else "ph.info")
         elif kind == "error":
-            self.status_label.configure(style="Error.TLabel")
-            self.status_var.set(data["message"])
-            if self.root.state() == "withdrawn":
+            self._set_status(data["message"], "ph.warning-circle", error=True)
+            self.pill.set_state("error")
+            if not self.isVisible():
                 self.tray.notify(data["message"])
         elif kind == "volume":
             if time.monotonic() - self.volume_touched > 1.5 and data.get("level") is not None:
                 pct = round(data["level"] * 100)
                 self.volume = pct
-                self.volume_var.set(pct)
+                self.slider.blockSignals(True)
+                self.slider.setValue(pct)
+                self.slider.blockSignals(False)
                 if self.state == "casting":
-                    self.volume_label.configure(text=f"{pct}%")
+                    self.vol_value.setText(f"{pct}%")
         elif kind == "firewall":
-            if data.get("show"):
-                self.fw_frame.grid()
-            else:
-                self.fw_frame.grid_remove()
+            self.banner.setVisible(bool(data.get("show")))
 
 
-# A copy using its own settings folder (CHROMECAST_AUDIO_HOME) is a separate instance.
+def promote_tray_icon() -> None:
+    """Show our tray icon on the taskbar instead of the hidden overflow.
+
+    Windows 11 hides new tray icons until they are promoted. Only an entry the
+    user has never decided on (no IsPromoted value) is changed, so hiding the
+    icon again in Settings > Personalization > Taskbar is respected.
+    """
+    try:
+        import winreg
+
+        if getattr(sys, "frozen", False):
+            exe = sys.executable
+        else:
+            base = getattr(sys, "_base_executable", sys.executable)
+            exe = os.path.join(os.path.dirname(base), "pythonw.exe")
+        exe = os.path.normcase(os.path.abspath(exe))
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\NotifyIconSettings") as key:
+            for i in range(winreg.QueryInfoKey(key)[0]):
+                with winreg.OpenKey(key, winreg.EnumKey(key, i), 0,
+                                    winreg.KEY_READ | winreg.KEY_SET_VALUE) as entry:
+                    try:
+                        path = winreg.QueryValueEx(entry, "ExecutablePath")[0]
+                    except OSError:
+                        continue
+                    if os.path.normcase(path) != exe:
+                        continue
+                    try:
+                        winreg.QueryValueEx(entry, "IsPromoted")      # the user already chose
+                    except FileNotFoundError:
+                        winreg.SetValueEx(entry, "IsPromoted", 0, winreg.REG_DWORD, 1)
+                        log.info("Promoted the tray icon to the taskbar")
+    except OSError as e:
+        log.debug("Tray promotion skipped: %s", e)
+
+
+def _taskbar_is_light() -> bool:
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return bool(winreg.QueryValueEx(key, "SystemUsesLightTheme")[0])
+    except OSError:
+        return False
+
+
+def _tray_icon(live: bool) -> QIcon:
+    """Monochrome tray glyph matching the taskbar; an accent dot marks 'live'."""
+    out = QIcon()
+    glyph = qta.icon("ph.speaker-high-fill", color="#1A1A1A" if _taskbar_is_light() else "#FFFFFF")
+    for size in (16, 20, 24, 32, 48):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        glyph.paint(p, 0, 0, size, size)
+        if live:
+            d = max(6, int(size * 0.42))
+            p.setPen(QColor(theme.BG))
+            p.setBrush(QColor(theme.PALETTES["dark"]["ACCENT"]))
+            p.drawEllipse(size - d, size - d, d - 1, d - 1)
+        p.end()
+        out.addPixmap(pm)
+    return out
+
+
+class TrayIcon(QSystemTrayIcon):
+    def __init__(self, win: MainWindow):
+        super().__init__(win)
+        self.win = win
+        self._idle = _tray_icon(False)
+        self._live = _tray_icon(True)
+        self.setIcon(self._idle)
+        self.menu = QMenu()
+        self.menu.aboutToShow.connect(self._build_menu)
+        self.setContextMenu(self.menu)
+        self.activated.connect(self._on_activated)
+        self._build_menu()
+        self.refresh()
+
+    def _on_activated(self, reason) -> None:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.win.show_window()
+
+    def refresh(self) -> None:
+        w = self.win
+        live = w.state == "casting"
+        self.setIcon(self._live if live else self._idle)
+        if live:
+            tip = f"{APP_NAME}: casting to {w.speaker_name}"
+        elif w.state == "starting":
+            tip = f"{APP_NAME}: connecting to {w.speaker_name}"
+        else:
+            tip = f"{APP_NAME}: not casting"
+        self.setToolTip(tip)
+
+    def notify(self, message: str) -> None:
+        self.showMessage(APP_NAME, message, QIcon(resource_path("assets/icon.png")), 4000)
+
+    def _build_menu(self) -> None:
+        w, m = self.win, self.menu
+        m.clear()
+        head = m.addAction(icon("ph.app-window", theme.TEXT), f"Open {APP_NAME}")
+        head.triggered.connect(w.show_window)
+        f = head.font()
+        f.setWeight(W.DemiBold)
+        head.setFont(f)
+        m.addSeparator()
+
+        if w.state == "casting":
+            a = m.addAction(icon("ph.stop-fill", theme.TEXT), f"Stop casting to {w.speaker_name}")
+        elif w.state == "starting":
+            a = m.addAction(icon("ph.x", theme.TEXT), "Cancel connecting")
+        else:
+            a = m.addAction(icon("ph.play-fill", theme.ACCENT),
+                            f"Cast to {w.speaker_name}" if w.speaker_name else "Start casting")
+            a.setEnabled(bool(w.speakers))
+        a.triggered.connect(w._toggle)
+
+        sm = m.addMenu(icon("ph.speaker-high"), "Speaker")
+        grp = QActionGroup(sm)
+        if not w.speakers:
+            sm.addAction("Searching…").setEnabled(False)
+        for s in w.speakers:
+            act = QAction(s.label, sm, checkable=True)
+            act.setChecked(s.uuid == w.selected_uuid)
+            act.triggered.connect(lambda _=False, u=s.uuid: w.select_speaker(u))
+            grp.addAction(act)
+            sm.addAction(act)
+        sm.addSeparator()
+        sm.addAction(icon("ph.arrows-clockwise"), "Search again").triggered.connect(w._refresh)
+
+        vm = m.addMenu(icon("ph.speaker-low"), "Volume")
+        vm.setEnabled(w.state == "casting")
+        vgrp = QActionGroup(vm)
+        for pct in range(100, -1, -10):
+            act = QAction(f"{pct}%", vm, checkable=True)
+            act.setChecked(round(w.volume / 10) * 10 == pct)
+            act.triggered.connect(lambda _=False, p=pct: w.set_volume(p))
+            vgrp.addAction(act)
+            vm.addAction(act)
+
+        mute = m.addAction("Mute this PC while casting")
+        mute.setCheckable(True)
+        mute.setChecked(w.silence_switch.isChecked())
+        mute.triggered.connect(w.silence_switch.setChecked)
+        m.addSeparator()
+
+        st = m.addAction("Open when Windows starts")
+        st.setCheckable(True)
+        st.setChecked(w.startup_switch.isChecked())
+        st.triggered.connect(w.startup_switch.setChecked)
+        ac = m.addAction("Cast when the app opens")
+        ac.setCheckable(True)
+        ac.setChecked(w.autocast_switch.isChecked())
+        ac.triggered.connect(w.autocast_switch.setChecked)
+        m.addSeparator()
+
+        m.addAction(QIcon(resource_path("assets/picode-logo.png")), "More apps by PiCode") \
+            .triggered.connect(lambda: webbrowser.open(MORE_APPS_URL))
+        m.addAction(icon("ph.question"), "Help").triggered.connect(lambda: webbrowser.open(REPO_URL))
+        m.addAction(icon("ph.power"), "Quit").triggered.connect(w.quit)
+
+
+# ------------------------------------------------------------- single instance
 _SUFFIX = ("-" + format(zlib.crc32(os.environ["CHROMECAST_AUDIO_HOME"].lower().encode()), "x")
            if os.environ.get("CHROMECAST_AUDIO_HOME") else "")
 SHOW_EVENT = "Local\\ChromecastAudio.Show" + _SUFFIX
@@ -489,8 +794,8 @@ INSTANCE_MUTEX = "Local\\ChromecastAudio.Instance" + _SUFFIX
 
 
 def _single_instance(start_hidden: bool):
-    """Returns a show-event handle if we are the first instance, else None
-    (after asking the running instance to show its window)."""
+    """Return a show-event handle if this is the first instance; otherwise ask
+    the running instance to show its window and return None."""
     k32 = ctypes.windll.kernel32
     k32.CreateMutexW.restype = ctypes.c_void_p
     k32.CreateEventW.restype = ctypes.c_void_p
@@ -498,23 +803,39 @@ def _single_instance(start_hidden: bool):
     mutex = k32.CreateMutexW(None, False, INSTANCE_MUTEX)
     if k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
         if not start_hidden:
-            ev = k32.OpenEventW(0x0002, False, SHOW_EVENT)  # EVENT_MODIFY_STATE
+            ev = k32.OpenEventW(0x0002, False, SHOW_EVENT)
             if ev:
                 k32.SetEvent(ctypes.c_void_p(ev))
         return None
-    _single_instance.mutex = mutex  # keep the handle alive for the process lifetime
+    _single_instance.mutex = mutex
     return k32.CreateEventW(None, False, False, SHOW_EVENT)
 
 
-def _watch_show_requests(event_handle, app: App) -> None:
+def _watch_show_requests(handle, bridge: Bridge) -> None:
     k32 = ctypes.windll.kernel32
 
     def loop():
         while True:
-            if k32.WaitForSingleObject(ctypes.c_void_p(event_handle), 0xFFFFFFFF) == 0:
-                app.events.put(("show", {}))
+            if k32.WaitForSingleObject(ctypes.c_void_p(handle), 0xFFFFFFFF) == 0:
+                bridge.event.emit("show", {})
 
     threading.Thread(target=loop, name="show-requests", daemon=True).start()
+
+
+def _style_title_bar(win: QWidget) -> None:
+    """Dark title bar matching the window (Windows 11 caption and border colours)."""
+    try:
+        hwnd = int(win.winId())
+        dwm = ctypes.windll.dwmapi
+
+        def set_attr(attr: int, value: int) -> None:
+            v = ctypes.c_int(value)
+            dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
+
+        set_attr(20, 1 if theme.MODE == "dark" else 0)   # DWMWA_USE_IMMERSIVE_DARK_MODE
+        set_attr(35, theme.CAPTION)                       # DWMWA_CAPTION_COLOR (0x00BBGGRR)
+    except Exception:
+        pass
 
 
 def run_gui(start_hidden: bool = False) -> int:
@@ -522,24 +843,23 @@ def run_gui(start_hidden: bool = False) -> int:
     if show_event is None:
         return 0
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ChromecastAudio.App")
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PiCode.ChromecastAudio")
     except Exception:
         pass
-    root = tk.Tk()
-    try:
-        root.iconbitmap(default=resource_path("assets/icon.ico"))
-    except tk.TclError:
-        pass
-    app = App(root, start_hidden=start_hidden)
-    _watch_show_requests(show_event, app)
-    if not _windows_uses_light_theme():
-        try:  # dark title bar to match the dark theme
-            root.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
-            value = ctypes.c_int(1)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value))
-        except Exception:
-            pass
-    root.mainloop()
-    return 0
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(COMPANY)
+    app.setQuitOnLastWindowClosed(False)
+    app.setStyle("Fusion")
+    theme.apply()
+    theme.load_fonts()
+    app.setFont(theme.font(10))
+    from .settings import data_dir
+
+    app.setStyleSheet(theme.stylesheet(theme.write_glyphs(os.path.join(data_dir(), "ui"))))
+
+    bridge = Bridge()
+    win = MainWindow(bridge, start_hidden)
+    _style_title_bar(win)
+    _watch_show_requests(show_event, bridge)
+    return app.exec()

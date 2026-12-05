@@ -11,7 +11,10 @@ import logging
 import queue
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
+
+import numpy as np
 
 from . import APP_NAME, pc_volume
 from .capture import LoopbackCapture
@@ -70,6 +73,8 @@ class Engine:
         self._clock: FrameClock | None = None
         self._capture: LoopbackCapture | None = None
         self._pcm: queue.Queue = queue.Queue(maxsize=500)
+        # Recent output levels (one RMS value per ~10 ms chunk), read by the UI's level meter.
+        self.levels: deque[float] = deque(maxlen=64)
         self._pump_thread: threading.Thread | None = None
         self._pump_stop = threading.Event()
         self._opts: dict = {}
@@ -262,6 +267,13 @@ class Engine:
         except queue.Full:
             pass
 
+    def _measure_level(self, pcm: bytes) -> None:
+        """RMS level (0..1, linear) of one captured chunk: what the speaker is actually playing."""
+        samples = np.frombuffer(pcm, dtype=np.int16)
+        if samples.size:
+            rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float32)))) / 32768.0
+            self.levels.append(rms)
+
     def _pump(self) -> None:
         while not self._pump_stop.is_set():
             try:
@@ -271,6 +283,7 @@ class Engine:
             sender, encoder, clock, capture = self._sender, self._encoder, self._clock, self._capture
             if sender is None or encoder is None or clock is None or capture is None:
                 continue
+            self._measure_level(pcm)
             try:
                 clock.on_capture(len(pcm) / 4 / capture.rate, captured_at)
                 for packet in encoder.encode(pcm):
@@ -445,6 +458,7 @@ class Engine:
             sess.stop(quit_app=quit_app)
         self._encoder = None
         self._clock = None
+        self.levels.clear()
         while not self._pcm.empty():
             try:
                 self._pcm.get_nowait()

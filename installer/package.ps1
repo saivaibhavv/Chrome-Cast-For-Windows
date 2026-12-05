@@ -45,7 +45,7 @@ if (-not $NoMsi) {
     }
     if ($wix) {
         & $wix extension add -g WixToolset.Util.wixext/5.0.2 | Out-Null
-        $msi = Join-Path $OutDir "ChromecastAudio-$Version-$Arch.msi"
+        $msi = Join-Path $OutDir "ChromecastAudio-$Arch.msi"
         & $wix build -arch $Arch -ext WixToolset.Util.wixext `
             -d "Version=$Version" -d "SourceDir=$AppDir" -d "IconFile=$icon" `
             -o $msi (Join-Path $here "ChromecastAudio.wxs")

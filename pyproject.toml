@@ -29,9 +29,8 @@ dependencies = [
   "numpy>=1.26",
   "comtypes>=1.4",
   "pycaw",
-  "pystray>=0.19",
-  "pillow>=10",
-  "sv-ttk>=2.6",
+  "PySide6-Essentials>=6.8",
+  "qtawesome>=1.3",
 ]
 
 [project.urls]

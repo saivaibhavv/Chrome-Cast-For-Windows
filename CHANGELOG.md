@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-05
+
+### Changed
+- Complete redesign. The app is rebuilt in Qt (PySide6) with its own visual identity: graphite neutrals, a
+  signal-mint accent and the Geist typeface, with dark and light themes that follow Windows.
+- Modern components and motion: a sliding segmented control, animated switches and buttons, a live
+  audio-level indicator, a breathing status pill and a window fade-in.
+- Phosphor icons throughout, in the app, the tray menu and the website.
+- Release downloads now have stable names (for example `ChromecastAudio-x64-setup.exe`), so links to the
+  latest release never go stale.
+- New responsive product website with scroll animations, dark and light themes, and automatic
+  recommendation of the right download for your PC.
+
+### Added
+- The tray icon is shown on the taskbar on first run instead of being hidden in the overflow menu
+  (if you hide it again in Windows Settings, that choice is kept).
+- Accessible names for every control, for screen readers and UI automation.
+
+### Removed
+- tkinter, sv-ttk and pystray dependencies.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
@@ -32,6 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.0
 [1.1.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.1.0
 [1.0.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.0.0

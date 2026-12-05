@@ -7,6 +7,5 @@ cryptography==51.0.1
 numpy==2.5.5
 comtypes==1.5.0
 pycaw==20260927
-pystray==0.19.5
-pillow==13.0.0
-sv-ttk==2.6.1
+PySide6-Essentials==6.12.1
+qtawesome==1.4.2
