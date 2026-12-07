@@ -1,10 +1,10 @@
 # Builds every download for x64 and ARM64:
-#   ChromecastAudio-<v>-<arch>-setup.exe     installer
-#   ChromecastAudio-<v>-<arch>.msi           MSI (per-user; Intune/GPO friendly)
-#   ChromecastAudio-<v>-<arch>-portable.exe  no install needed
+#   ChromecastAudio-<arch>-setup.exe     installer
+#   ChromecastAudio-<arch>.msi           MSI (per-user; Intune/GPO friendly)
+#   ChromecastAudio-<arch>-portable.exe  no install needed
 #
 # Push a tag matching the app version (chromecast_audio/__init__.py) to publish
-# a GitHub Release:   git tag v1.1.0 && git push origin v1.1.0
+# a GitHub Release:   git tag v1.2.1 && git push origin v1.2.1
 # "Run workflow" (manual) builds the same files as a downloadable artifact.
 name: Release
 
