@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- A reconnect attempt that failed was never retried, leaving the app showing "casting" with no sound.
+- If the speaker stays unreachable for 30 seconds, this PC's sound is restored (and muted again when the speaker
+  is back), instead of staying muted until you press Stop.
+- Running a command-line command while the window was casting no longer unmutes the PC.
+
 ## [1.2.0] - 2026-12-05
 
 ### Changed
