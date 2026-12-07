@@ -42,6 +42,7 @@ FEEDBACK_LOST_AFTER = 3.0       # seconds without ACKed audio once it was flowin
 TAKEOVER_WINDOW = 20.0          # a second silent spell this soon after reconnecting = someone else took over
 STABLE_AFTER = 30.0             # seconds of healthy streaming that reset the retry counter
 DEVICE_CHECK_EVERY = 3.0
+RESTORE_PC_SOUND_AFTER = 30.0   # no audio reaching the speaker for this long: unmute the PC
 
 
 def allow_through_firewall() -> bool:
@@ -79,6 +80,7 @@ class Engine:
         self._pump_stop = threading.Event()
         self._opts: dict = {}
         self._muted_device: str | None = None
+        self._mute_claim = pc_volume.MuteClaim(settings.path)
         self._pending_volume: float | None = None
         self._reset_session_vars()
 
@@ -151,10 +153,12 @@ class Engine:
         self._last_device_check = 0.0
         self._hint_shown = False
         self._last_feedback_loss = 0.0
+        self._last_audio_ok = 0.0
 
     def _restore_pc_mute_after_crash(self) -> None:
         dev = self.settings["pc_muted_device"]
-        if dev is not None:
+        # A copy that is still running (the window, while casting) keeps its mute.
+        if dev is not None and not self._mute_claim.held():
             log.info("Restoring PC mute left over from last run: %r", dev)
             pc_volume.unmute(dev)
             self.settings.update(pc_muted_device=None)
@@ -305,8 +309,13 @@ class Engine:
         self._retry_at = time.monotonic() + delay
 
     def _tick(self, now: float) -> None:
-        if self.state != "casting" or self._session is None or self._sender is None:
+        if self.state != "casting" or self._session is None:
             return
+        if self._muted_device is not None and now - self._last_audio_ok > RESTORE_PC_SOUND_AFTER:
+            # Don't leave the PC silent while the speaker is gone; muted again once it is back.
+            log.info("No audio reaching %s: restoring PC sound", self.speaker_name)
+            self._healthy_since = 0.0
+            self._unmute_pc()
         if self._retry_at:
             if now >= self._retry_at:
                 self._retry_at = 0.0
@@ -315,6 +324,9 @@ class Engine:
                 except Exception as e:
                     log.warning("Renegotiation failed: %s", e)
                     self._schedule_retry("Speaker didn't respond")
+            return
+        # Checked after the retry: a failed renegotiation leaves no sender until the next one.
+        if self._sender is None:
             return
 
         age = self._sender.seconds_since_progress()
@@ -337,6 +349,7 @@ class Engine:
             self._last_feedback_loss = now
             self._schedule_retry(f"{self.speaker_name} stopped responding")
         elif age < 1.0:
+            self._last_audio_ok = now
             if not self._healthy_since:
                 self._healthy_since = now
                 if self._hint_shown:
@@ -430,6 +443,7 @@ class Engine:
         name = self._capture.device_name
         if pc_volume.mute(name):
             self._muted_device = name
+            self._mute_claim.hold()
             self.settings.update(pc_muted_device=name)
 
     def _unmute_pc(self) -> None:
@@ -438,6 +452,7 @@ class Engine:
         pc_volume.unmute(self._muted_device)
         self._muted_device = None
         self.settings.update(pc_muted_device=None)
+        self._mute_claim.release()
 
     def _teardown(self, message: str, error: bool = False, quit_app: bool = True) -> None:
         self._unmute_pc()
