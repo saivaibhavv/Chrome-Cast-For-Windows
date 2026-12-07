@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-07
+
 ### Fixed
 - A reconnect attempt that failed was never retried, leaving the app showing "casting" with no sound.
 - If the speaker stays unreachable for 30 seconds, this PC's sound is restored (and muted again when the speaker
@@ -59,7 +61,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.1
 [1.2.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.0
 [1.1.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.1.0
 [1.0.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.0.0
