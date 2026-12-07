@@ -6,14 +6,59 @@ Chromecast keeps getting full-level audio while the PC itself stays silent.
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import logging
+import os
 import threading
+import zlib
+from ctypes import wintypes
 
 log = logging.getLogger(__name__)
 
 E_RENDER = 0
 DEVICE_STATE_ACTIVE = 1
+SYNCHRONIZE = 0x00100000
+
+
+def _kernel32():
+    k32 = ctypes.WinDLL("kernel32")   # our own instance, so these signatures stay local
+    k32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.OpenMutexW.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k32
+
+
+class MuteClaim:
+    """Marks that a running copy of the app has this PC muted.
+
+    A named mutex: Windows drops it when its process ends, even after a crash,
+    so another copy can tell a mute still in use from one left behind.
+    """
+
+    def __init__(self, settings_path: str):
+        key = os.path.normcase(os.path.abspath(settings_path))
+        self.name = f"Local\\ChromecastAudio.Muting-{zlib.crc32(key.encode('utf-8')):08x}"
+        self._handle = None
+
+    def hold(self) -> None:
+        if self._handle is None:
+            self._handle = _kernel32().CreateMutexW(None, False, self.name)
+
+    def release(self) -> None:
+        if self._handle:
+            _kernel32().CloseHandle(self._handle)
+        self._handle = None
+
+    def held(self) -> bool:
+        k32 = _kernel32()
+        handle = k32.OpenMutexW(SYNCHRONIZE, False, self.name)
+        if not handle:
+            return False
+        k32.CloseHandle(handle)
+        return True
 
 
 def _run_com(fn):
