@@ -28,6 +28,9 @@ DEFAULTS: dict[str, Any] = {
     "screen_ignore_limits": False,  # send what was chosen even if the device says it shows less
     "screen_adapt": True,      # lower the picture quality automatically when the network struggles
     "autostart": False,
+    "auto_update": True,       # look for new versions and install them without asking
+    "update_tried": "",        # the version we last handed to the installer (stops a failing update looping)
+    "update_checked": 0.0,     # when we last asked GitHub (epoch seconds)
     "window_geometry": None,   # last window size/position (Qt saveGeometry, base64)
     "pc_muted_device": None,   # device name we muted; restored on next launch after a crash
 }

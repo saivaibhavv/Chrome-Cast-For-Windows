@@ -652,6 +652,7 @@ class Alert(QFrame):
         self.icon.setFixedSize(20, 20)
         self.icon.setPixmap(icon_pixmap(icon_name, tone, 20, self.devicePixelRatioF()))
         lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.action = action
         col = QVBoxLayout()
         col.setSpacing(2)
         self.title = QLabel(title)
@@ -667,6 +668,11 @@ class Alert(QFrame):
             col.addSpacing(10)
             col.addWidget(action, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addLayout(col, 1)
+
+    def set_content(self, icon_name: str, tone: str, title: str, text: str) -> None:
+        self.icon.setPixmap(icon_pixmap(icon_name, tone, 20, self.devicePixelRatioF()))
+        self.title.setText(title)
+        self.text.setText(text)
 
 
 # ------------------------------------------------------------------------------------- accordion

@@ -51,8 +51,9 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 - **Recovers by itself.** Reconnects after Wi-Fi drops, follows you when you switch audio devices, and steps aside when another device starts casting.
 - **Modern, resizable window** with dark and light themes that follow Windows, and a two-column layout when wide.
 - **Adjustable** Opus quality (64–256 kbps) and playout delay (0.1 / 0.2 / 0.4 s).
+- **Updates itself.** The installed and portable apps look for new versions on GitHub, download the right file for your PC, check it against the release's SHA-256 and install it quietly: when the app sits in the tray and isn't casting, or when you close it. A banner offers *Restart to update* if you'd rather do it now. Turn it off under Settings › General › *Keep up to date*.
 - **Native x64 and ARM64 builds**, as an installer, an MSI or a portable exe.
-- **Private.** No account, no cloud and no telemetry. Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
+- **Private.** No account, no cloud and no telemetry. The only thing the app asks the internet for is GitHub's latest-release page, to find updates (you can turn that off). Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
 
 ## How to use
 
