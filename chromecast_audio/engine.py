@@ -19,16 +19,30 @@ import numpy as np
 from . import APP_NAME, pc_volume
 from .capture import LoopbackCapture
 from .caster import Discovery, MirrorSession
+from .screen import (
+    AUTO_HEIGHT,
+    CODEC_PREFERENCE,
+    SCREEN_FPS,
+    SCREEN_MIN_DELAY_MS,
+    ScreenMirror,
+    ScreenOptions,
+    bitrate_for,
+    canvas_size,
+    fit_to_display,
+    limit_bitrate,
+)
 from .settings import Settings
-from .streaming import CastStreamingSender, FrameClock, OpusEncoder, StreamConfig
+from .streaming import CastStreamingSender, CastTransport, FrameClock, OpusEncoder, StreamConfig, VideoConfig
 
 log = logging.getLogger(__name__)
 
 BITRATES = {
+    320000: "Opus 320 kbps - extreme",
     256000: "Opus 256 kbps - best",
     192000: "Opus 192 kbps - high",
     128000: "Opus 128 kbps - standard",
     64000: "Opus 64 kbps - weak Wi-Fi",
+    32000: "Opus 32 kbps - very weak Wi-Fi",
 }
 DELAYS = {
     100: "0.1 s - lowest (good Wi-Fi)",
@@ -70,6 +84,9 @@ class Engine:
         self._stop_requested = threading.Event()
         self._session: MirrorSession | None = None
         self._sender: CastStreamingSender | None = None
+        self._video_sender: CastStreamingSender | None = None
+        self._transport: CastTransport | None = None
+        self._screen: ScreenMirror | None = None
         self._encoder: OpusEncoder | None = None
         self._clock: FrameClock | None = None
         self._capture: LoopbackCapture | None = None
@@ -98,10 +115,12 @@ class Engine:
     def speakers(self):
         return self.discovery.speakers()
 
-    def start(self, speaker_uuid: str, source: str, bitrate: int, delay_ms: int, silence_pc: bool) -> None:
+    def start(self, speaker_uuid: str, source: str, bitrate: int, delay_ms: int, silence_pc: bool,
+              screen: ScreenOptions | None = None) -> None:
+        """``screen``: also show (part of) the display; None = sound only."""
         self._stop_requested.clear()
         self._q.put(("start", dict(uuid=speaker_uuid, source=source, bitrate=bitrate,
-                                   delay_ms=delay_ms, silence_pc=silence_pc)))
+                                   delay_ms=delay_ms, silence_pc=silence_pc, screen=screen)))
 
     def stop(self) -> None:
         self._stop_requested.set()
@@ -111,6 +130,12 @@ class Engine:
         self._pending_volume = level
         self._q.put(("volume",))
 
+    def update(self, **changes) -> None:
+        """Change settings while casting: ``source`` (audio device), ``bitrate``, ``delay_ms`` and
+        ``screen`` (ScreenOptions or None). What can switch on the fly does; the rest takes a quick
+        new stream. Before casting starts there is nothing to change (start() takes the values)."""
+        self._q.put(("update", changes))
+
     def set_silence_pc(self, enabled: bool) -> None:
         self._q.put(("silence_pc", enabled))
 
@@ -118,9 +143,16 @@ class Engine:
         s = self._sender
         if s is None:
             return {}
-        return {"frames": s.frames_sent, "dropped": s.frames_dropped, "retransmits": s.retransmits,
-                "rtt_ms": s.rtt * 1000, "delay_ms": s.playout_delay_ms,
-                "feedback_age": s.seconds_since_feedback()}
+        stats = {"frames": s.frames_sent, "dropped": s.frames_dropped, "retransmits": s.retransmits,
+                 "rtt_ms": s.rtt * 1000, "delay_ms": s.playout_delay_ms,
+                 "feedback_age": s.seconds_since_feedback()}
+        v = self._video_sender
+        if v is not None:
+            stats.update(video_frames=v.frames_sent, video_dropped=v.frames_dropped,
+                         video_retransmits=v.retransmits,
+                         encode_ms=self._screen.encode_ms if self._screen else 0.0,
+                         quality_level=self._screen.level if self._screen else 0)
+        return stats
 
     def shutdown(self, timeout: float = 8.0) -> None:
         self._stop_requested.set()
@@ -154,6 +186,8 @@ class Engine:
         self._hint_shown = False
         self._last_feedback_loss = 0.0
         self._last_audio_ok = 0.0
+        self._shown_level = 0
+        self._applying_from: dict | None = None   # the settings before a change that needs a new stream
 
     def _restore_pc_mute_after_crash(self) -> None:
         dev = self.settings["pc_muted_device"]
@@ -164,6 +198,10 @@ class Engine:
             self.settings.update(pc_muted_device=None)
 
     def _casting_message(self) -> str:
+        if self._screen is not None:
+            lowered = " · lowered to keep up with your Wi-Fi" if self._screen.level else ""
+            return (f"Showing your screen and sound on {self.speaker_name} · "
+                    f"{self._screen.width}×{self._screen.height}{lowered}")
         return (f"Casting to {self.speaker_name} · {self._opts['bitrate'] // 1000} kbps Opus · "
                 f"{self._opts['delay_ms']} ms delay")
 
@@ -191,6 +229,8 @@ class Engine:
                         self._do_volume()
                     elif kind == "silence_pc":
                         self._do_silence_pc(item[1])
+                    elif kind == "update":
+                        self._do_update(item[1])
                     elif kind == "session":
                         self._on_session_event(item[1], item[2], item[3])
                 now = time.monotonic()
@@ -230,7 +270,15 @@ class Engine:
                 self.settings.update(speaker_uuid=speaker.uuid, speaker_name=speaker.name,
                                      speaker_host=speaker.host, source=opts["source"],
                                      bitrate=opts["bitrate"], delay_ms=opts["delay_ms"],
-                                     silence_pc=opts["silence_pc"])
+                                     silence_pc=opts["silence_pc"], mirror_screen=bool(opts.get("screen")))
+                screen = opts.get("screen")
+                if screen:
+                    self.settings.update(
+                        screen_height=screen.height, screen_fit=screen.fit, screen_margin=screen.margin,
+                        screen_adapt=screen.adapt, screen_fps=screen.fps, screen_bitrate=screen.bitrate,
+                        screen_codec=screen.codec, screen_ignore_limits=screen.ignore_limits,
+                        # a window is gone next time: only displays are remembered
+                        **({} if screen.source.startswith("window:") else {"screen_source": screen.source}))
             self.discovery.add_known_host(speaker.host)
             if sess.volume is not None:
                 self._emit("volume", level=sess.volume)
@@ -243,16 +291,52 @@ class Engine:
         """(Re)launch the receiver app, send an OFFER and start a new RTP stream."""
         sess = self._session
         cfg = StreamConfig(bitrate=self._opts["bitrate"], target_delay_ms=self._opts["delay_ms"])
-        old, self._sender = self._sender, None
-        if old is not None:
-            old.close()      # frees our fixed local port for the new stream
-        port, receiver_ssrc = sess.start_stream(cfg)
-        self._sender = CastStreamingSender(sess.host, port, cfg, receiver_ssrc)
+        screen: ScreenOptions | None = self._opts.get("screen")
+        if screen:
+            width, height = canvas_size(screen.height or AUTO_HEIGHT)
+            fps = screen.fps or SCREEN_FPS
+            cfg.video = VideoConfig(width, height, fps=fps,
+                                    bitrate=screen.bitrate * 1_000_000 or bitrate_for(width, height, fps),
+                                    codecs=CODEC_PREFERENCE.get(screen.codec, CODEC_PREFERENCE["auto"]))
+            cfg.target_delay_ms = max(cfg.target_delay_ms, SCREEN_MIN_DELAY_MS)
+        self._close_streams()      # frees our fixed local port for the new stream
+        got = sess.start_stream(cfg)
+        self._transport = CastTransport()
+        self._sender = CastStreamingSender(sess.host, got.port, cfg, got.audio_ssrc, transport=self._transport)
+        if cfg.video and got.video_codec:
+            self._video_sender = CastStreamingSender(sess.host, got.port, cfg, got.video_ssrc,
+                                                     transport=self._transport, video=cfg.video)
+            # Adapt to the device: never send more than it says it shows or accepts (unless told to).
+            width, height, fps = cfg.video.width, cfg.video.height, cfg.video.fps
+            bitrate = screen.bitrate * 1_000_000
+            if not screen.ignore_limits:
+                width, height, fps = fit_to_display(width, height, fps, got.answer)
+            if not bitrate:
+                bitrate = bitrate_for(width, height, fps)
+            if not screen.ignore_limits:
+                bitrate = limit_bitrate(bitrate, got.answer)
+            self._screen = ScreenMirror(self._video_sender, got.video_codec, width, height, fps, bitrate,
+                                        screen)
+            self._screen.start()
+            log.info("Showing the screen as %s %dx%d at %d fps (%s)", got.video_codec, width, height, fps,
+                     screen.source)
         log.info("Negotiated stream %s:%d -> %s:%d (receiver ssrc %d)", "0.0.0.0",
-                 self._sender.sock.getsockname()[1], sess.host, port, receiver_ssrc)
+                 self._sender.sock.getsockname()[1], sess.host, got.port, got.audio_ssrc)
         self._encoder = OpusEncoder(cfg.bitrate, self._capture.rate)
         self._stream_started = time.monotonic()
         self._healthy_since = 0.0
+
+    def _close_streams(self) -> None:
+        screen, self._screen = self._screen, None
+        if screen is not None:
+            screen.stop()
+        for sender in (self._video_sender, self._sender):
+            if sender is not None:
+                sender.close()
+        self._video_sender = self._sender = None
+        transport, self._transport = self._transport, None
+        if transport is not None:
+            transport.close()
 
     def _start_capture(self) -> None:
         capture = LoopbackCapture(self._on_pcm, self._opts.get("source", ""))
@@ -311,6 +395,9 @@ class Engine:
     def _tick(self, now: float) -> None:
         if self.state != "casting" or self._session is None:
             return
+        if self._screen is not None and self._screen.level != self._shown_level:
+            self._shown_level = self._screen.level
+            self._status(self._casting_message())
         if self._muted_device is not None and now - self._last_audio_ok > RESTORE_PC_SOUND_AFTER:
             # Don't leave the PC silent while the speaker is gone; muted again once it is back.
             log.info("No audio reaching %s: restoring PC sound", self.speaker_name)
@@ -321,15 +408,24 @@ class Engine:
                 self._retry_at = 0.0
                 try:
                     self._negotiate()
+                    self._applying_from = None
                 except Exception as e:
                     log.warning("Renegotiation failed: %s", e)
-                    self._schedule_retry("Speaker didn't respond")
+                    if self._applying_from is not None:
+                        # The device refused the new settings: say so and go back to the old ones.
+                        self._opts, self._applying_from = self._applying_from, None
+                        self._status(f"Couldn't apply the new settings: {e}")
+                        self._retry_at = time.monotonic()
+                    else:
+                        self._schedule_retry("Speaker didn't respond")
             return
         # Checked after the retry: a failed renegotiation leaves no sender until the next one.
         if self._sender is None:
             return
 
         age = self._sender.seconds_since_progress()
+        if self._video_sender is not None:
+            age = min(age, self._video_sender.seconds_since_progress())   # picture alone keeps it alive
         if age == float("inf"):
             if now - self._stream_started > NO_FEEDBACK_AFTER:
                 if self._sender.seconds_since_feedback() == float("inf") and not self._hint_shown:
@@ -376,7 +472,40 @@ class Engine:
             current = pc_volume.default_output_name()
             if current and current != cap.device_name:
                 reason = f"default output changed to {current}"
-        if not reason:
+        if reason:
+            self._restart_capture(reason)
+
+    # Settings that need a new stream (a new OFFER); everything else about the screen switches live.
+    _STREAM_SCREEN_FIELDS = ("height", "fps", "bitrate", "codec", "ignore_limits")
+
+    def _do_update(self, changes: dict) -> None:
+        if self.state != "casting" or self._session is None:
+            return
+        old = dict(self._opts)
+        new = {**old, **changes}
+        old_screen, new_screen = old.get("screen"), new.get("screen")
+        new_stream = (new["bitrate"] != old["bitrate"] or new["delay_ms"] != old["delay_ms"]
+                      or (old_screen is None) != (new_screen is None)
+                      or (new_screen is not None and old_screen is not None and any(
+                          getattr(new_screen, f) != getattr(old_screen, f) for f in self._STREAM_SCREEN_FIELDS)))
+        if new == old:
+            return
+        self._opts = new
+        if new["source"] != old["source"]:
+            self._restart_capture("audio device changed")
+        if new_stream:
+            log.info("Applying new settings with a new stream")
+            self._status("Applying the new settings…")
+            self._applying_from = old
+            self._retry_at = time.monotonic()
+        elif self._screen is not None and new_screen is not None and new_screen != old_screen:
+            log.info("Switching the screen on the fly: %s", new_screen)
+            self._screen.apply(new_screen)
+            self._status(self._casting_message())
+
+    def _restart_capture(self, reason: str) -> None:
+        cap = self._capture
+        if cap is None:
             return
         log.info("Restarting capture: %s", reason)
         old_rate = cap.rate
@@ -463,11 +592,15 @@ class Engine:
             self._pump_stop.set()
             self._pump_thread.join(2)
             self._pump_thread = None
-        sender, self._sender = self._sender, None
+        sender = self._sender
         if sender is not None:
             log.info("Stream stats: sent=%d dropped=%d retransmits=%d rtt=%.1fms",
                      sender.frames_sent, sender.frames_dropped, sender.retransmits, sender.rtt * 1000)
-            sender.close()
+        video = self._video_sender
+        if video is not None:
+            log.info("Video stats: sent=%d dropped=%d retransmits=%d",
+                     video.frames_sent, video.frames_dropped, video.retransmits)
+        self._close_streams()
         sess, self._session = self._session, None
         if sess is not None:
             sess.stop(quit_app=quit_app)

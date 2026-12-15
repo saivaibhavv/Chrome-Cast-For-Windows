@@ -15,7 +15,7 @@ from pychromecast.controllers.receiver import CastStatusListener
 from pychromecast.discovery import CastBrowser, SimpleCastListener
 from pychromecast.socket_client import ConnectionStatusListener
 
-from .streaming import AUDIO_MIRRORING_APP_ID, MirroringController, StreamConfig
+from .streaming import MIRRORING_APP_IDS, MirroringController, Negotiated, StreamConfig
 
 log = logging.getLogger(__name__)
 
@@ -175,17 +175,36 @@ class MirrorSession(CastStatusListener, ConnectionStatusListener):
 
     @property
     def app_running(self) -> bool:
-        return self.cast.app_id == AUDIO_MIRRORING_APP_ID
+        return self.cast.app_id in MIRRORING_APP_IDS
 
-    def start_stream(self, config: StreamConfig) -> tuple[int, int]:
-        """Start a fresh receiver app session and negotiate a stream.
-        Returns (receiver UDP port, receiver SSRC).
+    def start_stream(self, config: StreamConfig) -> Negotiated:
+        """Start a fresh receiver app session and negotiate a stream (audio, and the
+        screen if ``config.video`` is set). Returns the receiver's UDP port, SSRCs and
+        the video codec it chose.
 
         The mirroring receiver serves one stream per app session: an OFFER sent
         into a session someone else (or an earlier stream of ours) started is
         answered but not played. So, like Chrome, we always launch a new one.
         """
         self.active = True
+        if config.video is None:
+            return self._launch_and_negotiate(config)
+        # A receiver offered several codecs takes its own favourite, and some boxes can't play
+        # theirs: offer one at a time, in our order of preference, each in a fresh app session.
+        codecs, error = config.video.codecs, None
+        try:
+            for codec in codecs:
+                config.video.codecs = (codec,)
+                try:
+                    return self._launch_and_negotiate(config)
+                except (RuntimeError, TimeoutError) as e:
+                    log.info("Receiver did not take %s: %s", codec, e)
+                    error = e
+            raise error
+        finally:
+            config.video.codecs = codecs
+
+    def _launch_and_negotiate(self, config: StreamConfig) -> Negotiated:
         self._relaunching = True
         try:
             if self.app_running:
@@ -193,7 +212,7 @@ class MirrorSession(CastStatusListener, ConnectionStatusListener):
                 deadline = time.monotonic() + 5
                 while self.app_running and time.monotonic() < deadline:
                     time.sleep(0.05)
-            self.controller.launch_app()
+            self.controller.launch_app(video=config.video is not None)
             deadline = time.monotonic() + 5
             while not (self.app_running and self.cast.status.session_id) and time.monotonic() < deadline:
                 time.sleep(0.05)
@@ -226,7 +245,7 @@ class MirrorSession(CastStatusListener, ConnectionStatusListener):
         self.on_event("volume", level=status.volume_level, muted=status.volume_muted)
         if not self.active or self._relaunching or not self.session_id:
             return
-        if status.app_id == AUDIO_MIRRORING_APP_ID:
+        if status.app_id in MIRRORING_APP_IDS:
             if status.session_id and status.session_id != self.session_id:
                 # Another sender (another PC, or Chrome) started its own session.
                 self.session_id = None

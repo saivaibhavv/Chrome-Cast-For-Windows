@@ -222,3 +222,122 @@ def test_end_to_end_opus_roundtrip(link):
     spectrum = np.abs(np.fft.rfft(left * np.hanning(len(left))))
     peak_hz = np.argmax(spectrum) * 48000 / len(left)
     assert abs(peak_hz - 1000) < 20
+
+
+# ------------------------------------------------------------------ screen / video
+def test_offer_with_screen_adds_a_video_stream():
+    cfg = cs.StreamConfig(target_delay_ms=400, video=cs.VideoConfig(1280, 720, fps=30, bitrate=4_000_000))
+    streams = cfg.offer(1)["offer"]["supportedStreams"]
+    audio, *video = streams
+    assert audio["index"] == 0 and audio["type"] == "audio_source"
+    assert [v["codecName"] for v in video] == list(cs.VIDEO_CODECS)
+    for i, v in enumerate(video, start=1):
+        assert v["index"] == i and v["type"] == "video_source" and v["timeBase"] == "1/90000"
+        assert v["rtpPayloadType"] == cs.PAYLOAD_TYPE_VIDEO and v["targetDelay"] == 400
+        assert v["resolutions"] == [{"width": 1280, "height": 720}] and v["maxBitRate"] == 4_000_000
+        assert 50001 <= v["ssrc"] <= 100000          # video's SSRC range, apart from audio's
+        assert v["ssrc"] != audio["ssrc"]
+    assert video[0]["ssrc"] != video[1]["ssrc"]
+
+
+def test_offer_can_name_a_single_codec():
+    video = cs.VideoConfig(1280, 720)
+    video.codecs = ("h264",)
+    streams = cs.StreamConfig(video=video).offer(1)["offer"]["supportedStreams"]
+    assert [s["codecName"] for s in streams[1:]] == ["h264"] and streams[1]["index"] == 1
+
+
+def _controller_with_answer(indexes, ssrcs):
+    ctl = cs.MirroringController.__new__(cs.MirroringController)
+    import threading
+    ctl._answers, ctl._cond, ctl._seq = {}, threading.Condition(), 10
+    ctl.send_message = lambda offer, **kw: ctl._answers.__setitem__(
+        offer["seqNum"], {"result": "ok", "seqNum": offer["seqNum"],
+                          "answer": {"udpPort": 4000, "sendIndexes": indexes, "ssrcs": ssrcs}})
+    return ctl
+
+
+def test_negotiate_reads_the_video_codec_the_receiver_chose():
+    video = cs.VideoConfig(1280, 720)
+    video.codecs = ("vp8",)
+    got = _controller_with_answer([0, 1], [11, 22]).negotiate(cs.StreamConfig(video=video))
+    assert (got.port, got.audio_ssrc, got.video_codec, got.video_ssrc) == (4000, 11, "vp8", 22)
+
+
+def test_negotiate_without_screen_stays_audio_only():
+    got = _controller_with_answer([0], [11]).negotiate(cs.StreamConfig())
+    assert got.video_codec is None and got.video_ssrc is None
+
+
+def test_negotiate_fails_when_the_receiver_accepts_no_video():
+    with pytest.raises(RuntimeError, match="show a screen"):
+        _controller_with_answer([0], [11]).negotiate(cs.StreamConfig(video=cs.VideoConfig(1280, 720)))
+
+
+@pytest.fixture
+def video_link():
+    rx = FakeReceiver()
+    cfg = cs.StreamConfig(target_delay_ms=400, video=cs.VideoConfig(640, 360))
+    transport = cs.CastTransport()
+    audio = cs.CastStreamingSender("127.0.0.1", rx.port, cfg, 777, transport=transport)
+    video = cs.CastStreamingSender("127.0.0.1", rx.port, cfg, 888, transport=transport, video=cfg.video)
+    rx.sender_addr = ("127.0.0.1", transport.sock.getsockname()[1])
+    yield rx, cfg, audio, video
+    video.close()
+    audio.close()
+    transport.close()
+    rx.close()
+
+
+def recv_video(rx, count):
+    out, deadline = [], time.monotonic() + 2
+    while len(out) < count and time.monotonic() < deadline:
+        try:
+            data = rx.recv(0.2)
+        except TimeoutError:
+            continue
+        if data[1] & 0x7F == cs.PAYLOAD_TYPE_VIDEO:
+            out.append(parse_rtp(data))
+    return out
+
+
+def test_video_key_and_delta_frame_headers(video_link):
+    rx, cfg, _audio, video = video_link
+    assert video.send_frame(b"K" * 50, rtp_ts=0, reference_time=video.now(), key=True)
+    assert video.send_frame(b"d" * 50, rtp_ts=3000, reference_time=video.now(), key=False)
+    key, delta = recv_video(rx, 2)
+    assert key["ssrc"] == delta["ssrc"] == cfg.video.ssrc and key["pt"] == cs.PAYLOAD_TYPE_VIDEO
+    assert key["key"] and key["has_ref"] and (key["fid"], key["ref"]) == (0, 0)
+    assert not delta["key"] and delta["has_ref"] and (delta["fid"], delta["ref"]) == (1, 0)
+    assert decrypt(cfg.video, 1, delta["payload"]) == b"d" * 50     # video uses its own key
+
+
+def test_a_dropped_video_frame_forces_the_next_key_frame(video_link):
+    _rx, _cfg, _audio, video = video_link
+    video.wants_keyframe = True
+    assert not video.send_frame(b"d" * 50, rtp_ts=0, reference_time=video.now(), key=False)
+    assert video.send_frame(b"K" * 50, rtp_ts=3000, reference_time=video.now(), key=True)
+    assert not video.wants_keyframe
+
+
+def test_picture_loss_indication_asks_for_a_key_frame(video_link):
+    rx, _cfg, _audio, video = video_link
+    video.send_frame(b"K" * 50, rtp_ts=0, reference_time=video.now(), key=True)
+    pli = struct.pack(">BBHII", 0x80 | cs.SUBTYPE_PLI, cs.RTCP_PSFB, 2, 888, video.ssrc)
+    rx.send(pli)
+    deadline = time.monotonic() + 1
+    while not video.wants_keyframe and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert video.wants_keyframe
+
+
+def test_streams_sharing_a_socket_only_react_to_their_own_feedback(video_link):
+    rx, cfg, audio, video = video_link
+    for i in range(3):
+        audio.send_frame(b"a" * 20, rtp_ts=i * 480, reference_time=audio.now())
+        video.send_frame(b"K" * 20, rtp_ts=i * 3000, reference_time=video.now(), key=i == 0)
+    rx.send(feedback(888, video.ssrc, checkpoint=2))             # acknowledges only the video stream
+    deadline = time.monotonic() + 1
+    while video.checkpoint < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert video.checkpoint == 2 and audio.checkpoint == -1
