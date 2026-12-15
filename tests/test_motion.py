@@ -145,3 +145,19 @@ def test_stagger_never_spreads_beyond_240ms(app):
     assert all(w.graphicsEffect() is not None for w in items)
     wait(app, 700, lambda: all(w.graphicsEffect() is None for w in items))
     assert all(w.graphicsEffect() is None for w in items)
+
+
+def test_a_switch_glides_when_clicked_not_only_when_set(app):
+    """Regression: clicking the switch flipped it, but the thumb stayed put."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from chromecast_audio.ui.widgets import ToggleSwitch
+
+    sw = ToggleSwitch(False)
+    sw.show()
+    QTest.mouseClick(sw, Qt.MouseButton.LeftButton, pos=QPoint(sw.width() // 2, sw.height() // 2))
+    assert sw.isChecked() and sw._pos.target == 1.0
+    sw.setFocus()
+    QTest.keyClick(sw, Qt.Key.Key_Space)
+    assert not sw.isChecked() and sw._pos.target == 0.0

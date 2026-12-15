@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-15
+
+### Fixed
+- **The "Show my screen" switch looked off while it was on.** Switches now slide when you click them, not
+  only when the app sets them, so every switch in the window shows its real state.
+- In a narrow window the volume slider was squeezed to a sliver beside the Start button. Below about 470 px
+  the volume now sits under a full-width button.
+
 ## [1.4.0] - 2026-12-15
 
 ### Changed
@@ -101,7 +109,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.1
 [1.4.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.0
 [1.3.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.3.0
 [1.2.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.1
