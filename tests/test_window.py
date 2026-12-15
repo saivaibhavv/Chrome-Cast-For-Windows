@@ -23,6 +23,7 @@ def win(app, monkeypatch, tmp_path):
     """A MainWindow that never touches the registry, the network or the audio devices."""
     monkeypatch.setenv("CHROMECAST_AUDIO_HOME", str(tmp_path))
     monkeypatch.setenv("CHROMECAST_AUDIO_REDUCED_MOTION", "1")
+    monkeypatch.setenv("CHROMECAST_AUDIO_NO_UPDATE", "1")     # never reach for the network from a test
     from chromecast_audio import autostart, gui
     from chromecast_audio.engine import Engine
     from chromecast_audio.ui import motion, theme
@@ -195,3 +196,102 @@ def test_the_hero_stacks_the_volume_under_the_button_when_narrow(app, win):
     win.resize(540, 800)
     app.processEvents()
     assert abs(win.slider.y() - win.cast_btn.y()) < win.cast_btn.height() and win.cast_btn.width() == 168
+
+
+# ----------------------------------------------------------------------------------------------- updates
+def staged(win, tmp_path, version="9.9.9", kind="installer"):
+    """Pretend an update has been found and downloaded; returns the list of apply() calls."""
+    from chromecast_audio import updater as u
+
+    pkg = tmp_path / f"{version}-ChromecastAudio-x64-setup.exe"
+    pkg.write_bytes(b"x")
+    rel = u.Release(version=version, notes="", page=u.RELEASES_PAGE, asset_name=pkg.name,
+                    asset_url=u.DOWNLOAD_PREFIX + "a", sums_url=u.DOWNLOAD_PREFIX + "b")
+    win.updater.kind, win.updater.release, win.updater.path = kind, rel, str(pkg)
+    calls = []
+    win.updater.apply = lambda **kw: calls.append(kw) or True
+    win.quit = lambda: calls.append("quit")
+    return rel, calls
+
+
+def test_a_found_update_downloads_then_asks_for_a_restart(win, tmp_path):
+    rel, calls = staged(win, tmp_path)
+    win.show()
+    win._on_event("update", {"stage": "available", "release": rel})
+    assert win.update_banner.title.text() == "Version 9.9.9 is available"
+    assert not win.update_btn.isEnabled() and "Downloading" in win.update_btn.text()
+    win._on_event("update", {"stage": "downloading", "progress": 0.42})
+    assert "42%" in win.update_banner.text.text()
+    win._on_event("update", {"stage": "ready", "release": rel, "path": win.updater.path})
+    assert win.update_btn.text() == "Restart to update" and win.update_btn.isEnabled()
+    assert win.update_banner.title.text() == "Version 9.9.9 is ready"
+    assert calls == []                                       # someone is looking at the window: it asks first
+    win.update_btn.click()
+    assert calls[0]["relaunch"] is True and calls[-1] == "quit"
+    assert win.settings["update_tried"] == "9.9.9"
+
+
+def test_an_update_installs_by_itself_when_the_app_sits_hidden_and_idle(win, tmp_path):
+    rel, calls = staged(win, tmp_path)
+    assert not win.isVisible() and win.state == "idle"
+    win._on_event("update", {"stage": "ready", "release": rel, "path": win.updater.path})
+    assert calls[0]["relaunch"] is True and calls[0]["tray"] is True and calls[-1] == "quit"
+
+
+def test_an_update_waits_while_casting_and_goes_in_when_it_stops(win, tmp_path):
+    rel, calls = staged(win, tmp_path)
+    win._on_event("state", {"state": "casting", "message": "Casting"})
+    win._on_event("update", {"stage": "ready", "release": rel, "path": win.updater.path})
+    assert calls == []
+    win._on_event("state", {"state": "idle", "message": "Stopped"})
+    assert calls and calls[-1] == "quit"
+
+
+def test_automatic_updates_off_never_install_without_a_click(win, tmp_path):
+    rel, calls = staged(win, tmp_path)
+    win.update_switch.setChecked(False)
+    assert win.settings["auto_update"] is False
+    win._on_event("update", {"stage": "available", "release": rel})
+    assert win.update_btn.text() == "Update now" and win.update_btn.isEnabled()
+    win._on_event("update", {"stage": "ready", "release": rel, "path": win.updater.path})
+    assert calls == []
+
+
+def test_an_update_that_already_failed_is_not_retried_in_a_loop(win, tmp_path):
+    rel, calls = staged(win, tmp_path)
+    win.settings.update(update_tried="9.9.9")
+    win._on_event("update", {"stage": "ready", "release": rel, "path": win.updater.path})
+    assert calls == []                                       # only the Restart button can try again
+
+
+def test_closing_the_app_installs_a_waiting_update_without_reopening(win, tmp_path, monkeypatch):
+    from chromecast_audio import gui
+
+    monkeypatch.delenv("CHROMECAST_AUDIO_NO_UPDATE")
+    rel, calls = staged(win, tmp_path)
+    del win.quit
+    win.engine.shutdown = lambda: None
+    gui.MainWindow.quit(win)
+    assert calls[0]["relaunch"] is False
+
+
+def test_a_copy_that_cannot_update_itself_points_to_the_download_page(win, tmp_path, monkeypatch):
+    import webbrowser
+
+    rel, calls = staged(win, tmp_path, kind="manual")
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    win._on_event("update", {"stage": "available", "release": rel})
+    assert win.update_btn.text() == "Open download page"
+    win.update_btn.click()
+    assert opened == [rel.page] and calls == []
+
+
+def test_the_check_now_row_reports_the_result_and_errors(win):
+    win.manual_check = True
+    win._on_event("update", {"stage": "checking"})
+    assert not win.update_check_btn.isEnabled() and win.update_row.desc.text() == "Checking…"
+    win._on_event("update", {"stage": "current", "release": None})
+    assert win.update_check_btn.isEnabled() and "latest" in win.update_row.desc.text()
+    win._on_event("update", {"stage": "error", "message": "Couldn't reach GitHub."})
+    assert win.update_row.desc.text() == "Couldn't reach GitHub."

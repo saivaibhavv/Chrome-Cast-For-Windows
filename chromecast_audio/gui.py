@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import APP_NAME, COMPANY, MORE_APPS_URL, REPO_URL, __version__, autostart, resource_path
+from . import updater as updates
 from .capture import list_output_devices
 from .engine import BITRATES, DELAYS, Engine, allow_through_firewall
 from .screen import (
@@ -141,6 +142,11 @@ class MainWindow(QWidget):
         self.settings = Settings()
         self.engine = Engine(self.settings, lambda kind, **data: bridge.event.emit(kind, data))
         bridge.event.connect(self._on_event)
+        self.updater = updates.Updater(lambda stage, **d: bridge.event.emit("update", {"stage": stage, **d}))
+        self.update_stage = ""
+        self.manual_check = False
+        self.apply_when_ready = False
+        self.update_launched = False
 
         self.speakers: list = []
         self.sources: list[str] = [""]
@@ -235,6 +241,16 @@ class MainWindow(QWidget):
         self.banner_fold = Collapse(self.banner)
         self.banner_open = False
         root.addWidget(self.banner)
+
+        # Alert: a new version (found, downloading, or ready to install)
+        self.update_btn = ChipButton("Restart to update")
+        self.update_btn.clicked.connect(self._on_update_button)
+        self.update_banner = Alert("ph.arrow-circle-up", theme.INFO_ICON, "A new version is available", "",
+                                   action=self.update_btn)
+        self.update_banner.hide()
+        self.update_fold = Collapse(self.update_banner)
+        self.update_open = False
+        root.addWidget(self.update_banner)
 
         self.bars = self.activity.spectrum
         self.bars.source = lambda: self.engine.levels
@@ -444,6 +460,18 @@ class MainWindow(QWidget):
         self.startup_switch.toggled.connect(self._on_startup)
         l3.addWidget(SettingRow("Open when Windows starts", self.startup_switch,
                                 "Starts quietly in the system tray.", icon="ph.power"))
+        l3.addWidget(divider())
+        self.update_switch = ToggleSwitch(bool(self.settings["auto_update"]))
+        self.update_switch.toggled.connect(self._on_auto_update)
+        l3.addWidget(SettingRow("Keep up to date", self.update_switch,
+                                "Finds new versions and installs them for you." if self.updater.can_install
+                                else "Tells you when a new version is out.", icon="ph.arrows-clockwise"))
+        l3.addWidget(divider())
+        self.update_check_btn = ChipButton("Check now")
+        self.update_check_btn.clicked.connect(self._check_now)
+        self.update_row = SettingRow(f"Version {__version__}", self.update_check_btn,
+                                     "Look for a new version now.", icon="ph.arrow-circle-up")
+        l3.addWidget(self.update_row)
         l3.addStretch(1)                  # beside a taller card, keep the rows together at the top
         self.c3 = c3
 
@@ -877,10 +905,151 @@ class MainWindow(QWidget):
             self.hidden_hint_shown = True
             self.tray.notify("Still running in the system tray. Right-click the icon for controls.")
 
+    # ------------------------------------------------------------------ updates
+    def start_update_checks(self) -> None:
+        """Look for a new version shortly after start, then every half hour (a check only runs when due)."""
+        QTimer.singleShot(20_000, self._auto_check)
+        self.update_timer = QTimer(self)
+        self.update_timer.setInterval(30 * 60 * 1000)
+        self.update_timer.timeout.connect(self._auto_check)
+        self.update_timer.start()
+
+    def _auto_check(self) -> None:
+        if self.quitting or os.environ.get("CHROMECAST_AUDIO_NO_UPDATE") or not self.update_switch.isChecked():
+            return
+        if self.updater.ready:
+            self._install_quietly()
+        elif time.time() - self.settings["update_checked"] >= updates.CHECK_EVERY:
+            self.manual_check = False
+            self.updater.check(download=True)
+
+    def _check_now(self) -> None:
+        self.manual_check = True
+        self.updater.check(download=self.update_switch.isChecked())
+
+    def _on_auto_update(self, on: bool) -> None:
+        self.settings.update(auto_update=on)
+        if on and not os.environ.get("CHROMECAST_AUDIO_NO_UPDATE"):
+            self._check_now()
+
+    def _set_update_text(self, text: str) -> None:
+        self.update_row.desc.setText(text)
+
+    def _show_update(self, stage: str, title: str, text: str, button: str, enabled: bool = True,
+                     tone: str = "info") -> None:
+        self.update_stage = stage
+        icon, color = (("ph.warning", theme.WARN_ICON) if tone == "warn" else ("ph.arrow-circle-up", theme.INFO_ICON))
+        self.update_banner.set_content(icon, color, title, text)
+        self.update_btn.set_label(button)
+        self.update_btn.setEnabled(enabled)
+        if not self.update_open:
+            self.update_open = True
+            self.update_fold.set_open(True, animate=self.isVisible())
+
+    def _hide_update(self) -> None:
+        if self.update_open:
+            self.update_open = False
+            self.update_fold.set_open(False, animate=self.isVisible())
+
+    def _on_update(self, data: dict) -> None:
+        stage, rel = data["stage"], data.get("release")
+        up = self.updater
+        if stage == "checking":
+            if self.manual_check:
+                self.update_check_btn.setEnabled(False)
+                self._set_update_text("Checking…")
+            return
+        if stage != "downloading":
+            self.update_check_btn.setEnabled(True)
+        if stage == "current":
+            self.settings.update(update_checked=time.time())
+            self._set_update_text("You have the latest version.")
+        elif stage == "available":
+            self.settings.update(update_checked=time.time())
+            self._set_update_text(f"Version {rel.version} is available.")
+            if not up.can_install or not rel.downloadable:
+                self.update_stage = "link"
+                self._show_update("link", f"Version {rel.version} is available",
+                                  "This copy can't update itself. Open the download page to get the new version.",
+                                  "Open download page")
+            elif self.update_switch.isChecked() or self.apply_when_ready:
+                self._show_update("downloading", f"Version {rel.version} is available",
+                                  "Downloading it in the background…", "Downloading…", enabled=False)
+            else:
+                self._show_update("available", f"Version {rel.version} is available",
+                                  "Update now downloads it, installs it and starts the app again.", "Update now")
+        elif stage == "downloading":
+            pct = int(data.get("progress", 0) * 100)
+            self._set_update_text(f"Downloading… {pct}%")
+            self._show_update("downloading", f"Version {up.release.version} is available" if up.release else "Update",
+                              f"Downloading it in the background… {pct}%", "Downloading…", enabled=False)
+        elif stage == "ready":
+            self.settings.update(update_checked=time.time())
+            self._set_update_text(f"Version {rel.version} is ready to install.")
+            if self.apply_when_ready:
+                self.apply_when_ready = False
+                self._install_update()
+                return
+            self._show_update("ready", f"Version {rel.version} is ready",
+                              "It installs when you close the app. Restart now to finish it straight away"
+                              + (" (casting stops while it restarts)." if self.state != "idle" else "."),
+                              "Restart to update")
+            self._install_quietly()
+        elif stage == "error":
+            self.apply_when_ready = False
+            msg = data.get("message", "")
+            if self.manual_check or self.update_open:
+                self._set_update_text(msg)
+            if self.update_open and up.release is not None:
+                self._show_update("error", "The update didn't finish", msg, "Try again", tone="warn")
+
+    def _on_update_button(self) -> None:
+        stage = self.update_stage
+        if stage == "ready":
+            self._install_update()
+        elif stage == "available":
+            self.apply_when_ready = True
+            self.updater.download_now()
+            self._show_update("downloading", self.update_banner.title.text(), "Downloading…", "Downloading…",
+                              enabled=False)
+        elif stage == "link" and self.updater.release is not None:
+            webbrowser.open(self.updater.release.page)
+        elif stage == "error":
+            self.apply_when_ready = True
+            self.manual_check = True
+            self.updater.check(download=True)
+
+    def _install_quietly(self) -> None:
+        """With automatic updates on, install by itself when nobody is using the app: hidden in the tray, not casting."""
+        rel = self.updater.release
+        if (rel and self.update_switch.isChecked() and self.updater.ready and not self.update_launched
+                and not self.quitting and not self.isVisible() and self.state == "idle"
+                and self.settings["update_tried"] != rel.version):
+            self._install_update()
+
+    def _install_update(self) -> None:
+        """Close the app and let the installer take over; the new version opens in its place."""
+        rel = self.updater.release
+        if self.update_launched or self.quitting or not self.updater.ready:
+            return
+        if not self.updater.apply(relaunch=True, keep_startup=self.startup_switch.isChecked(),
+                                  tray=not self.isVisible()):
+            self._show_update("error", "The update didn't start", "Windows wouldn't start the installer.",
+                              "Try again", tone="warn")
+            return
+        self.update_launched = True
+        if rel:
+            self.settings.update(update_tried=rel.version)
+        self.quit()
+
     def quit(self) -> None:
         if self.quitting:
             return
         self.quitting = True
+        if (not self.update_launched and self.updater.ready and self.update_switch.isChecked()
+                and not os.environ.get("CHROMECAST_AUDIO_NO_UPDATE")):
+            # Closing the app with an update waiting: install it as we go, without opening the app again.
+            self.update_launched = self.updater.apply(relaunch=False, keep_startup=self.startup_switch.isChecked())
         if self.isVisible():
             self._save_geometry()
         self._set_status("Closing…", "ph.hourglass")
@@ -917,6 +1086,8 @@ class MainWindow(QWidget):
                 ico = {"starting": "ph.spinner-gap", "casting": "ph.broadcast"}.get(self.state, "ph.info")
                 self._set_status(data["message"], ico)
             self._apply_state()
+            if self.state == "idle":
+                self._install_quietly()
             if self.state == "idle" and self.pending_switch:
                 uuid, self.pending_switch = self.pending_switch, None
                 self.select_speaker(uuid)
@@ -943,6 +1114,8 @@ class MainWindow(QWidget):
                     self.vol_value.setText(f"{pct}%")
         elif kind == "firewall":
             self._show_banner(bool(data.get("show")))
+        elif kind == "update":
+            self._on_update(data)
 
 
 def promote_tray_icon() -> None:
@@ -1106,6 +1279,11 @@ class TrayIcon(QSystemTrayIcon):
         m.addAction(QIcon(resource_path("assets/picode-logo.png")), "More apps by PiCode") \
             .triggered.connect(lambda: webbrowser.open(MORE_APPS_URL))
         m.addAction(icon("ph.question"), "Help").triggered.connect(lambda: webbrowser.open(REPO_URL))
+        if w.updater.ready and w.updater.release is not None:
+            m.addAction(icon("ph.arrow-circle-up", theme.INFO_ICON), f"Restart to update to {w.updater.release.version}") \
+                .triggered.connect(w._install_update)
+        else:
+            m.addAction(icon("ph.arrows-clockwise"), "Check for updates").triggered.connect(w._check_now)
         m.addAction(icon("ph.power"), "Quit").triggered.connect(w.quit)
 
 
@@ -1185,4 +1363,5 @@ def run_gui(start_hidden: bool = False) -> int:
     win = MainWindow(bridge, start_hidden)
     _style_title_bar(win)
     _watch_show_requests(show_event, bridge)
+    win.start_update_checks()
     return app.exec()

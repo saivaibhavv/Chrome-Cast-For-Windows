@@ -611,10 +611,14 @@ class ChipButton(_Chip):
 
     def __init__(self, text: str, variant: str = "secondary", parent: QWidget | None = None):
         super().__init__(variant, parent)
-        self.setText(text)
         self.RADIUS = 8
         self.setFixedHeight(28)
+        self.set_label(text)
+
+    def set_label(self, text: str) -> None:
+        self.setText(text)
         self.setFixedWidth(QFontMetrics(theme.font_px(12.5, W.Medium)).horizontalAdvance(text) + 24)    # px-3
+        self.update()
 
     def sizeHint(self) -> QSize:
         return QSize(self.width(), 28)
@@ -869,6 +873,7 @@ class SettingRow(QWidget):
             d.setProperty("role", "muted")
             d.setWordWrap(True)
             text.addWidget(d)
+            self.desc = d
         lay.addLayout(text, 1)
         lay.addSpacing(4)
         lay.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)

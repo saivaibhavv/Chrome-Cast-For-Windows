@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-15
+
+### Added
+- **The app updates itself.** It checks GitHub for a new version shortly after it starts and every few
+  hours, downloads the right file for your PC (x64 or ARM64, installer or portable), and only uses it if it
+  matches the release's SHA-256 checksum. It then installs without asking when the app is hidden in the
+  tray and not casting, or as you close it, and opens again where it was. A banner shows the progress and
+  offers *Restart to update* if you'd rather not wait. Settings › General has *Keep up to date* (on by
+  default) and *Check now*; the tray menu has *Check for updates*. MSI and from-source copies are told
+  about the new version and open the download page instead.
+
 ## [1.4.1] - 2026-12-15
 
 ### Fixed
@@ -109,7 +120,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.5.0
 [1.4.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.1
 [1.4.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.0
 [1.3.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.3.0

@@ -10,7 +10,7 @@ AUTHOR = "Vaibhav Dewangan"
 COPYRIGHT = f"Copyright (c) 2026 {COMPANY} ({AUTHOR})"
 REPO_URL = "https://github.com/saivaibhavv/Chrome-Cast-For-Windows"
 MORE_APPS_URL = "https://saivaibhavv.github.io/picode-apps/"   # all PiCode Development apps
-__version__ = "1.4.1"
+__version__ = "1.5.0"
 
 
 def resource_path(relative: str) -> str:
