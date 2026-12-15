@@ -1,8 +1,9 @@
 """Chromecast Audio design tokens and the Qt stylesheet built from them.
 
-Identity: graphite neutrals + one "signal mint" accent, Geist typeface,
-Phosphor icons. Dark and light palettes follow the Windows app theme. The
-product site (docs/assets/site.css) uses the same tokens.
+The look is the Knowns UI kit's (knowns-ui.com, MIT) shadcn "neutral" theme, ported as exactly as
+Qt allows: its oklch greys converted to sRGB, hairline borders, 9 px fields and 16 px cards, the
+primary chip as the only accent, and Tailwind tones for status. Geist typeface, Phosphor icons. Dark and light palettes follow the Windows app theme. Motion lives in
+ui/motion.py and ui/widgets.py, because Qt stylesheets cannot animate.
 """
 
 from __future__ import annotations
@@ -18,33 +19,52 @@ log = logging.getLogger(__name__)
 
 PALETTES = {
     "dark": dict(
-        BG="#0B0C0F", SURFACE="#131519", RAISED="#1B1E23", HOVER="#23272D",
-        LINE="#262A30", LINE_STRONG="#363B43",
-        TEXT="#F3F4F6", TEXT_2="#A3A9B5", TEXT_3="#6B7280",
-        ACCENT="#3EE6A8", ACCENT_HOVER="#6CEFBF", ACCENT_PRESSED="#22C98C", ON_ACCENT="#04140D",
-        ACCENT_SOFT="rgba(62, 230, 168, 0.12)", WARN="#F5B841", WARN_SOFT="rgba(245, 184, 65, 0.10)",
-        ERROR="#FF7A7A", ERROR_SOFT="rgba(255, 122, 122, 0.12)", KNOB="#F3F4F6", CAPTION=0x000C0B0B,
+        # the kit's dark tokens (oklch greys, in sRGB): background, card, muted, field, secondary chip
+        BG="#0A0A0A", SURFACE="#131313", RAISED="#1A1A1A", HOVER="#262626", MUTED="#262626",
+        SECONDARY="#1E1E1E", SECONDARY_HOVER="#262626",
+        LINE="#2B2B2B", LINE_STRONG="#393939", RING="#737373",
+        TEXT="#FAFAFA", TEXT_2="#A1A1A1", TEXT_3="#6B6B6B",
+        # kit primary (the accent): a light chip with dark text
+        ACCENT="#E5E5E5", ACCENT_HOVER="#CFCFCF", ACCENT_PRESSED="#BDBDBD", ON_ACCENT="#171717",
+        ACCENT_SOFT="rgba(229, 229, 229, 0.12)",
+        # tones: Tailwind 500 for fills and dots, 300/400 for text and icons on dark
+        OK="#10B981", OK_SOFT="rgba(16, 185, 129, 0.12)", OK_TEXT="#6EE7B7", OK_ICON="#34D399",
+        INFO="#0EA5E9", INFO_SOFT="rgba(14, 165, 233, 0.12)", INFO_TEXT="#7DD3FC", INFO_ICON="#38BDF8",
+        WARN="#F59E0B", WARN_SOFT="rgba(245, 158, 11, 0.14)", WARN_TEXT="#FCD34D", WARN_ICON="#FBBF24",
+        ERROR="#EF4444", ERROR_SOFT="rgba(239, 68, 68, 0.12)", ERROR_TEXT="#FCA5A5", ERROR_ICON="#F87171",
+        KNOB="#FFFFFF", TRACK="#2C2C2C", SWITCH_OFF="#383838", POPOVER="#171717", CAPTION=0x000A0A0A,
+        SHADOW_ALPHA=110,
     ),
     "light": dict(
-        BG="#F5F6F8", SURFACE="#FFFFFF", RAISED="#F1F3F5", HOVER="#E8EBEF",
-        LINE="#E3E6EA", LINE_STRONG="#CDD2D9",
-        TEXT="#0E1116", TEXT_2="#4B5563", TEXT_3="#8A919C",
-        ACCENT="#0E9F6E", ACCENT_HOVER="#12B47D", ACCENT_PRESSED="#0B8A5F", ON_ACCENT="#FFFFFF",
-        ACCENT_SOFT="rgba(14, 159, 110, 0.10)", WARN="#B7791F", WARN_SOFT="rgba(183, 121, 31, 0.10)",
-        ERROR="#D64545", ERROR_SOFT="rgba(214, 69, 69, 0.08)", KNOB="#FFFFFF", CAPTION=0x00F8F6F5,
+        BG="#FFFFFF", SURFACE="#FFFFFF", RAISED="#FFFFFF", HOVER="#F5F5F5", MUTED="#F5F5F5",
+        SECONDARY="#FFFFFF", SECONDARY_HOVER="#F9F9F9",
+        LINE="#E5E5E5", LINE_STRONG="#DDDDDD", RING="#A1A1A1",
+        TEXT="#0A0A0A", TEXT_2="#696969", TEXT_3="#9A9A9A",
+        ACCENT="#171717", ACCENT_HOVER="#2E2E2E", ACCENT_PRESSED="#404040", ON_ACCENT="#FAFAFA",
+        ACCENT_SOFT="rgba(23, 23, 23, 0.08)",
+        OK="#10B981", OK_SOFT="rgba(16, 185, 129, 0.12)", OK_TEXT="#047857", OK_ICON="#059669",
+        INFO="#0EA5E9", INFO_SOFT="rgba(14, 165, 233, 0.12)", INFO_TEXT="#0369A1", INFO_ICON="#0284C7",
+        WARN="#F59E0B", WARN_SOFT="rgba(245, 158, 11, 0.14)", WARN_TEXT="#92400E", WARN_ICON="#D97706",
+        ERROR="#EF4444", ERROR_SOFT="rgba(239, 68, 68, 0.12)", ERROR_TEXT="#B91C1C", ERROR_ICON="#DC2626",
+        KNOB="#FFFFFF", TRACK="#E4E4E4", SWITCH_OFF="#D8D8D8", POPOVER="#FFFFFF", CAPTION=0x00FFFFFF,
+        SHADOW_ALPHA=26,
     ),
 }
 
 MODE = "dark"
 # Active palette, exposed as module attributes (theme.ACCENT, theme.TEXT, ...).
-BG = SURFACE = RAISED = HOVER = LINE = LINE_STRONG = TEXT = TEXT_2 = TEXT_3 = ""
-ACCENT = ACCENT_HOVER = ACCENT_PRESSED = ON_ACCENT = ACCENT_SOFT = ""
-WARN = WARN_SOFT = ERROR = ERROR_SOFT = KNOB = ""
+BG = SURFACE = RAISED = HOVER = MUTED = SECONDARY = SECONDARY_HOVER = LINE = LINE_STRONG = RING = ""
+TEXT = TEXT_2 = TEXT_3 = ACCENT = ACCENT_HOVER = ACCENT_PRESSED = ON_ACCENT = ACCENT_SOFT = ""
+OK = OK_SOFT = OK_TEXT = OK_ICON = INFO = INFO_SOFT = INFO_TEXT = INFO_ICON = ""
+WARN = WARN_SOFT = WARN_TEXT = WARN_ICON = ERROR = ERROR_SOFT = ERROR_TEXT = ERROR_ICON = ""
+KNOB = TRACK = SWITCH_OFF = POPOVER = ""
 CAPTION = 0
+SHADOW_ALPHA = 0
 
-RADIUS_S = 8
-RADIUS_M = 10
-RADIUS_L = 14
+RADIUS_S = 7          # kit xs/sm controls and menu rows
+RADIUS_M = 9          # kit fields and buttons
+RADIUS_L = 16         # kit cards (rounded-2xl)
+RADIUS_FIELD = 9      # kit fields (rounded-[9px])
 FAMILY = "Geist"
 
 
@@ -95,6 +115,21 @@ def font(size: float = 10, weight: QFont.Weight = QFont.Weight.Normal, spacing: 
     return f
 
 
+def font_px(px: float, weight: QFont.Weight = QFont.Weight.Normal, spacing: float = 0) -> QFont:
+    """``font()`` sized in CSS pixels, so kit sizes (13.5 px, 11.5 px, ...) carry over as written."""
+    return font(px * 0.75, weight, spacing)
+
+
+def tabular_font(size: float = 10, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    """``font()`` with tabular figures, so a live number's digits keep their width as it changes."""
+    f = font(size, weight)
+    try:
+        f.setFeature(QFont.Tag("tnum"), 1)
+    except (AttributeError, TypeError, ValueError):     # Qt older than 6.7 has no font features
+        pass
+    return f
+
+
 def write_glyphs(folder: str) -> dict[str, str]:
     """Render the icon glyphs the stylesheet needs (combo chevrons) as PNGs."""
     import qtawesome as qta
@@ -113,52 +148,55 @@ def stylesheet(glyphs: dict[str, str] | None = None) -> str:
     chevron = glyphs.get("chevron", "")
     chevron_off = glyphs.get("chevron_disabled", chevron)
     return f"""
-    * {{ font-family: "{FAMILY}"; font-size: 10pt; color: {TEXT}; outline: none; }}
+    * {{ font-family: "{FAMILY}"; font-size: 13px; color: {TEXT}; outline: none; }}
     QWidget#Root {{ background: {BG}; }}
     QLabel {{ background: transparent; }}
-    QLabel[role="caption"] {{ color: {TEXT_3}; font-size: 8pt; font-weight: 600; letter-spacing: 0.8px; }}
+    QLabel[role="title"] {{ font-size: 15px; font-weight: 600; letter-spacing: -0.15px; }}
+    QLabel[role="desc"] {{ color: {TEXT_2}; font-size: 13px; }}
+    QLabel[role="alert-title"] {{ font-size: 13.5px; font-weight: 500; }}
+    QLabel[role="activity"], QLabel[role="error"] {{ font-size: 17px; font-weight: 600; letter-spacing: -0.3px; }}
+    QLabel#ActivityAvatar {{ background: {MUTED}; border: 1px solid {LINE}; border-radius: 17px; font-size: 12px;
+                             font-weight: 600; }}
+    QLabel[role="caption"] {{ color: {TEXT_3}; font-size: 11px; font-weight: 600; letter-spacing: 0.8px; }}
     QLabel[role="secondary"] {{ color: {TEXT_2}; }}
-    QLabel[role="muted"] {{ color: {TEXT_3}; font-size: 9pt; }}
-    QLabel[role="value"] {{ color: {TEXT_2}; font-size: 9pt; }}
-    QLabel[role="error"] {{ color: {ERROR}; }}
-    QLabel#AppTile {{ background: {ACCENT_SOFT}; border: 1px solid {LINE}; border-radius: 12px; }}
+    QLabel[role="stat"] {{ font-size: 22px; font-weight: 600; letter-spacing: -0.6px; }}
+    QLabel[role="empty-title"] {{ font-size: 14px; font-weight: 600; letter-spacing: -0.2px; }}
+    QLabel[role="app-title"] {{ font-size: 19px; font-weight: 600; letter-spacing: -0.5px; }}
+    QLabel[role="field"] {{ color: {TEXT_2}; font-size: 12.5px; font-weight: 500; }}
+    QLabel[role="muted"] {{ color: {TEXT_2}; font-size: 12px; }}
+    QLabel[role="value"] {{ color: {TEXT_2}; font-size: 12px; }}
+    QLabel[role="error"] {{ color: {ERROR_TEXT}; }}
+    QLabel#AppTile {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 12px; }}
 
     QFrame#Card {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: {RADIUS_L}px; }}
-    QFrame#Banner {{ background: {WARN_SOFT}; border: 1px solid {WARN}; border-radius: {RADIUS_M}px; }}
+    QFrame#AlertCard {{ background: {SURFACE}; border: 1px solid {LINE}; border-radius: 12px; }}
     QFrame#Divider {{ background: {LINE}; max-height: 1px; min-height: 1px; border: none; }}
 
-    QComboBox {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: {RADIUS_M}px;
-                 padding: 7px 12px; min-height: 22px; }}
-    QComboBox:hover {{ border-color: {LINE_STRONG}; }}
-    QComboBox:focus {{ border-color: {ACCENT}; }}
-    QComboBox:disabled {{ color: {TEXT_3}; }}
-    QPushButton[variant="field"] {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: {RADIUS_M}px;
-                                    padding: 0; min-height: 38px; max-height: 38px; text-align: left; }}
-    QPushButton[variant="field"]:hover {{ border-color: {LINE_STRONG}; }}
-    QPushButton[variant="field"]:focus {{ border-color: {ACCENT}; }}
+    QComboBox {{ background: {RAISED}; border: 1px solid {LINE_STRONG}; border-radius: {RADIUS_FIELD}px;
+                 padding: 0 12px; min-height: 30px; font-size: 13.5px; }}
+    QComboBox:hover {{ border-color: {RING}; }}
+    QComboBox:focus {{ border-color: {RING}; background: {RAISED}; }}
+    QComboBox:disabled {{ color: {TEXT_3}; border-color: {LINE}; }}
+    QPushButton[variant="field"] {{ background: {RAISED}; border: 1px solid {LINE_STRONG}; border-radius: {RADIUS_M}px;
+                                    padding: 0; min-height: 36px; max-height: 36px; text-align: left; }}
+    QPushButton[variant="field"]:hover {{ border-color: {RING}; }}
+    QPushButton[variant="field"]:focus {{ border-color: {RING}; }}
+    QPushButton[variant="field"]:disabled {{ border-color: {LINE}; }}
     QComboBox::drop-down {{ border: none; width: 30px; }}
     QComboBox::down-arrow {{ image: url("{chevron}"); width: 12px; height: 12px; }}
     QComboBox::down-arrow:disabled {{ image: url("{chevron_off}"); }}
-    QComboBox QAbstractItemView {{ background: {SURFACE}; border: 1px solid {LINE_STRONG}; border-radius: {RADIUS_S}px;
-                                   padding: 4px; selection-background-color: {HOVER}; selection-color: {TEXT}; }}
+    QComboBox QAbstractItemView {{ background: {POPOVER}; border: 1px solid {LINE}; border-radius: 12px;
+                                   padding: 4px; selection-background-color: {MUTED}; selection-color: {TEXT}; }}
+    QComboBox QAbstractItemView::item {{ min-height: 32px; padding: 0 8px; border-radius: 8px; }}
 
-    QPushButton {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: {RADIUS_M}px;
-                   padding: 8px 14px; font-weight: 500; }}
-    QPushButton:hover {{ background: {HOVER}; border-color: {LINE_STRONG}; }}
-    QPushButton:pressed {{ background: {SURFACE}; }}
-    QPushButton:disabled {{ color: {TEXT_3}; }}
-    QPushButton[variant="icon"] {{ padding: 0; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }}
+    QPushButton {{ background: {SECONDARY}; border: 1px solid {LINE}; border-radius: {RADIUS_FIELD}px;
+                   padding: 0 14px; min-height: 30px; font-size: 13.5px; font-weight: 500; }}
+    QPushButton:hover {{ background: {SECONDARY_HOVER}; }}
+    QPushButton:pressed {{ background: {MUTED}; }}
+    QPushButton:disabled {{ color: {TEXT_3}; border-color: {LINE}; }}
     QPushButton[variant="link"] {{ background: transparent; border: none; color: {TEXT_2}; padding: 2px 4px;
-                                   font-size: 9pt; font-weight: 500; }}
-    QPushButton[variant="link"]:hover {{ color: {ACCENT}; }}
-
-    QSlider::groove:horizontal {{ height: 4px; background: {LINE_STRONG}; border-radius: 2px; }}
-    QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
-    QSlider::sub-page:horizontal:disabled {{ background: {LINE_STRONG}; }}
-    QSlider::handle:horizontal {{ background: {KNOB}; border: 1px solid {LINE_STRONG}; width: 16px; height: 16px;
-                                  margin: -7px 0; border-radius: 9px; }}
-    QSlider::handle:horizontal:hover {{ border-color: {ACCENT}; }}
-    QSlider::handle:horizontal:disabled {{ background: {RAISED}; }}
+                                   font-size: 12px; font-weight: 500; }}
+    QPushButton[variant="link"]:hover {{ color: {TEXT}; background: transparent; }}
 
     QScrollArea#Scroll {{ background: {BG}; border: none; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px 4px 0; }}
@@ -166,12 +204,12 @@ def stylesheet(glyphs: dict[str, str] | None = None) -> str:
     QScrollBar::handle:vertical:hover {{ background: {TEXT_3}; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-    QToolTip {{ background: {SURFACE}; color: {TEXT}; border: 1px solid {LINE_STRONG}; padding: 6px 8px;
-                border-radius: 6px; }}
+    QToolTip {{ background: {TEXT}; color: {BG}; border: none; padding: 5px 8px; font-size: 12px;
+                border-radius: 7px; }}
 
-    QMenu {{ background: {SURFACE}; border: 1px solid {LINE_STRONG}; border-radius: {RADIUS_M}px; padding: 6px; }}
-    QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 6px; }}
-    QMenu::item:selected {{ background: {HOVER}; }}
+    QMenu {{ background: {POPOVER}; border: 1px solid {LINE}; border-radius: 12px; padding: 4px; }}
+    QMenu::item {{ padding: 6px 28px 6px 10px; border-radius: 8px; font-size: 13px; }}
+    QMenu::item:selected {{ background: {MUTED}; }}
     QMenu::item:disabled {{ color: {TEXT_3}; }}
     QMenu::separator {{ height: 1px; background: {LINE}; margin: 6px 8px; }}
     QMenu::icon {{ padding-left: 10px; }}

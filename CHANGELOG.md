@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
+### Changed
+- **New look, built from the Knowns UI kit.** Switches, buttons, the delay selector, the volume slider,
+  status badges, alerts and the speaker picker now match the kit's components, in its neutral dark and
+  light themes. The speaker picker shows each speaker with a cover; the top of the window is a live
+  activity bar with the time cast; a spinner shows while speakers are being found.
+- **A hero panel and live charts.** The speaker, status, time cast, a live waveform, Start/Stop and the
+  volume share one capsule that glows in the speaker's colours while it casts. While casting, three charts show
+  the speaker's latency, the audio level and how steady the link is (hover a chart to read a value).
+- Settings are one tabbed panel (Audio, Screen, General) with new controls instead of drop-downs: a quality
+  slider with a stop for every bitrate, cards for the delay and for how the picture fits the TV, and chips for
+  resolution, edge margin, frame rate and codec.
+- Controls move with the kit's spring animations (switch, selector, accordion, menus). Nothing animates
+  if Windows' "Show animations" is turned off.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added
@@ -85,7 +101,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.0
 [1.3.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.3.0
 [1.2.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.1
 [1.2.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.0

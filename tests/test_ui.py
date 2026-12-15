@@ -39,8 +39,19 @@ def test_widgets_render(app, mode):
     theme.apply(mode)
     theme.load_fonts()
     assert theme.stylesheet()
-    for w in (widgets.ToggleSwitch(True), widgets.SegmentedControl(["a", "b", "c"], 1),
-              widgets.StatusPill(), widgets.LevelMeter(lambda: [0.5] * 20), widgets.PrimaryButton("Start")):
+    stop = widgets.PrimaryButton("Stop")
+    stop.set_variant("stop", "Stop casting", "ph.stop-fill")
+    live = widgets.StatusPill()
+    live.set_state("casting")
+    live.set_level(0.7)
+    slider = widgets.VolumeSlider()
+    slider.setRange(0, 100)
+    slider.setValue(62)
+    off = widgets.PrimaryButton("Start")
+    off.setEnabled(False)
+    for w in (widgets.ToggleSwitch(True), widgets.ToggleSwitch(False), widgets.SegmentedControl(["a", "b", "c"], 1),
+              widgets.StatusPill(), live, widgets.LevelMeter(lambda: [0.5] * 20), widgets.PrimaryButton("Start"),
+              stop, off, widgets.IconButton("ph.arrows-clockwise"), slider):
         w.resize(w.sizeHint())
         pm = QPixmap(w.size())
         w.render(pm)
@@ -70,3 +81,45 @@ def test_source_picker_lists_every_source_and_returns_the_choice(app, monkeypatc
     assert not dialog.tiles["display:primary"].icon().isNull()
     dialog.tiles["display:primary"].click()
     assert dialog.chosen == "display:primary" and dialog.result() == 1
+
+
+def test_volume_slider_jumps_to_the_clicked_spot(app):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from chromecast_audio.ui import widgets
+
+    slider = widgets.VolumeSlider()
+    slider.setRange(0, 100)
+    slider.resize(300, 28)
+    slider.show()
+    seen = []
+    slider.valueChanged.connect(seen.append)
+    QTest.mouseClick(slider, Qt.MouseButton.LeftButton, pos=QPoint(slider.width() // 2, 14))
+    assert 45 <= slider.value() <= 55 and seen
+    QTest.keyClick(slider, Qt.Key.Key_Right)
+    assert slider.value() > 50
+    slider.close()
+
+
+def test_meter_publishes_its_level_for_the_status_glow(app):
+    from chromecast_audio.ui import widgets
+
+    meter = widgets.LevelMeter(lambda: [0.5] * 40)
+    levels = []
+    meter.level.connect(levels.append)
+    meter._tick()
+    assert levels and 0 < levels[-1] <= 1
+
+
+def test_refresh_button_spins_once_and_reduced_motion_skips_it(app, monkeypatch):
+    from chromecast_audio.ui import motion, widgets
+
+    monkeypatch.setattr(motion, "_reduced", False)
+    btn = widgets.IconButton("ph.arrows-clockwise")
+    btn.spin()
+    assert btn._spin.state().name == "Running"
+    btn._spin.stop()
+    monkeypatch.setattr(motion, "_reduced", True)
+    btn.spin()
+    assert btn._spin.state().name != "Running"

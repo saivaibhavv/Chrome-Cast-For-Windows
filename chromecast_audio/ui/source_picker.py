@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QFileInfo, QSize, Qt
+from PySide6.QtCore import QFileInfo, QPropertyAnimation, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import screen, thumbnails
-from . import theme
+from . import motion, theme
 
 THUMB = QSize(232, 130)
 COLUMNS = 3
@@ -34,7 +34,7 @@ def to_pixmap(thumb) -> QPixmap | None:
 def tile_picture(info: screen.SourceInfo, provider: QFileIconProvider) -> QPixmap:
     """The picture on a tile: the thumbnail centred on a dark card, with the program's icon on windows."""
     canvas = QPixmap(THUMB)
-    canvas.fill(QColor("#0A0B0D"))
+    canvas.fill(QColor("#0A0A0A"))
     x, y, w, h = info.rect
     try:
         grabbed = (thumbnails.grab_window(info.hwnd, w, h, THUMB.width(), THUMB.height())
@@ -110,6 +110,24 @@ class SourcePicker(QDialog):
         self.setStyleSheet(self._style())
         tile_w = THUMB.width() + 26
         self.resize(min(COLUMNS * (tile_w + 12) + 60, 900), 560)
+        self._shown_once = False
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        """Opening is something the user just did: fade the dialog in and bring the tiles in one after another."""
+        super().showEvent(e)
+        if self._shown_once:
+            return
+        self._shown_once = True
+        if motion.reduced():
+            return
+        self.setWindowOpacity(0.0)
+        self._fade = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade.setDuration(motion.MOTION["base"])
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.setEasingCurve(motion.ease_out())
+        self._fade.start()
+        motion.reveal(list(self.tiles.values()))
 
     def _tile(self, info: screen.SourceInfo) -> QToolButton:
         tile = QToolButton()
@@ -141,8 +159,11 @@ class SourcePicker(QDialog):
         QLabel[role="muted"] {{ color: {theme.TEXT_3}; }}
         QLabel[role="caption"] {{ color: {theme.TEXT_3}; font-size: 11px; font-weight: 600; padding-top: 4px; }}
         QToolButton[tile="true"] {{ background: {theme.SURFACE}; border: 1px solid {theme.LINE};
-            border-radius: {theme.RADIUS_M}px; padding: 10px 6px 8px 6px; color: {theme.TEXT}; }}
-        QToolButton[tile="true"]:hover {{ border-color: {theme.ACCENT}; background: {theme.HOVER}; }}
+            border-radius: {theme.RADIUS_L - 4}px; padding: 10px 6px 8px 6px; color: {theme.TEXT}; }}
+        QToolButton[tile="true"]:hover {{ border-color: {theme.RING}; background: {theme.RAISED}; }}
         QToolButton[tile="true"][current="true"] {{ border: 2px solid {theme.ACCENT}; }}
+        QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px 4px 0; }}
+        QScrollBar::handle:vertical {{ background: {theme.LINE_STRONG}; border-radius: 4px; min-height: 40px; }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
         QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
         """
