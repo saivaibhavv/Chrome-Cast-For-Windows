@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
+### Added
+- **Show my screen** on a TV or set-top box (Chromecast with Google TV, Jio set-top boxes, Cast-enabled TVs),
+  with the sound, picture and audio kept in sync. The new Screen card lets you choose:
+  - **What to show:** mirror your main screen, or just one window, chosen from a picker with pictures of
+    each (like Alt+Tab).
+  - **Resolution:** Auto (matches the device's display, up to 1080p), 480p, 720p, 1080p, 1440p or 4K.
+  - **Fit:** Fit (whole screen, black bars if the shapes differ), Fill (crop to fill the TV) or Stretch.
+  - **Edge margin:** a black border for devices that zoom in and cut off the picture's edges.
+  - **Advanced:** frame rate (15 to 60), video bitrate (2 to 60 Mbit/s), codec (VP8 or H.264) and an
+    override for the device's own limits, so 1440p and 4K can be sent to devices that show them. Capture and
+    encoding run in parallel; how high you can go depends on your PC.
+  - **Adapt to my network:** lowers the picture quality automatically when Wi-Fi struggles and restores it when
+    it is steady.
+  All of these can be changed while casting; settings that need a new stream restart it briefly.
+  On the command line: `--screen [auto|480|720|1080|1440|2160]`, `--screen-source`, `--screen-fit`,
+  `--screen-margin`, `--screen-fps`, `--screen-bitrate`, `--screen-codec`, `--ignore-device-limits`,
+  `--no-adapt` and `--list-screens`. VP8 is used by default (H.264 if the device refuses it).
+
+### Fixed
+- "Couldn't start: The speaker didn't start its audio-mirroring receiver" on TVs and set-top boxes. Devices
+  that have no audio-only receiver now use Google's *Chrome Mirroring* receiver instead.
+
 ## [1.2.1] - 2026-12-07
 
 ### Fixed
@@ -61,7 +85,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.3.0
 [1.2.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.1
 [1.2.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.2.0
 [1.1.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.1.0

@@ -13,7 +13,7 @@ import zlib
 
 import qtawesome as qta
 from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -33,8 +34,19 @@ from PySide6.QtWidgets import (
 from . import APP_NAME, COMPANY, MORE_APPS_URL, REPO_URL, __version__, autostart, resource_path
 from .capture import list_output_devices
 from .engine import BITRATES, DELAYS, Engine, allow_through_firewall
+from .screen import (
+    FIT_MODES,
+    SCREEN_BITRATES,
+    SCREEN_CODECS,
+    SCREEN_FPS_CHOICES,
+    SCREEN_HEIGHTS,
+    SCREEN_MARGINS,
+    ScreenOptions,
+    list_source_infos,
+)
 from .settings import Settings
 from .ui import theme
+from .ui.source_picker import SourcePicker
 from .ui.widgets import (
     LevelMeter,
     PrimaryButton,
@@ -61,6 +73,45 @@ def icon(name: str, color: str | None = None) -> QIcon:
     except Exception:
         log.warning("Unknown icon %r", name)
         return qta.icon("ph.info", **kwargs)
+
+
+class SourceField(QPushButton):
+    """Looks like a drop-down, shows the chosen display or window, and opens the picker when clicked."""
+
+    def __init__(self):
+        super().__init__()
+        self.setProperty("variant", "field")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 0, 10, 0)
+        lay.setSpacing(8)
+        self._icon = QLabel()
+        self._icon.setFixedSize(16, 16)
+        self._text = QLabel()
+        self._text.setMinimumWidth(0)
+        self._text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._chevron = QLabel()
+        self._chevron.setPixmap(icon("ph.caret-down", theme.TEXT_3).pixmap(12, 12))
+        for w in (self._icon, self._text, self._chevron):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lay.addWidget(self._icon)
+        lay.addWidget(self._text, 1)
+        lay.addWidget(self._chevron)
+        self._full = ""
+
+    def set_source(self, icon_name: str, text: str) -> None:
+        self._icon.setPixmap(icon(icon_name, theme.TEXT_2).pixmap(16, 16))
+        self._full = text
+        self.setToolTip(text)
+        self._elide()
+
+    def _elide(self) -> None:
+        width = max(self._text.width(), 60)
+        self._text.setText(QFontMetrics(self._text.font()).elidedText(self._full, Qt.TextElideMode.ElideRight, width))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._elide()
 
 
 class Bridge(QObject):
@@ -242,6 +293,119 @@ class MainWindow(QWidget):
         g.setColumnStretch(1, 1)
         self.c2 = c2
 
+        # Screen card
+        c4 = card()
+        l4 = QVBoxLayout(c4)
+        l4.setContentsMargins(18, 16, 18, 18)
+        l4.setSpacing(12)
+        l4.addWidget(caption("Screen"))
+        self.screen_switch = ToggleSwitch(bool(self.settings["mirror_screen"]))
+        self.screen_switch.toggled.connect(self._on_screen_toggle)
+        l4.addWidget(SettingRow("Show my screen", self.screen_switch,
+                                "Puts your PC's screen on a TV or set-top box, with the sound. "
+                                "Not for speakers."))
+        self.screen_source_btn = SourceField()
+        self.screen_source_btn.setAccessibleName("What to show")
+        self.screen_source_btn.clicked.connect(self._pick_screen_source)
+        self.screen_source = self.settings["screen_source"]
+        self.screen_height_keys = list(SCREEN_HEIGHTS)
+        self.screen_height_box = self._combo()
+        self.screen_height_box.setAccessibleName("Resolution")
+        for k in self.screen_height_keys:
+            self.screen_height_box.addItem(SCREEN_HEIGHTS[k])
+        sh = self.settings["screen_height"]
+        self.screen_height_box.setCurrentIndex(self.screen_height_keys.index(sh)
+                                               if sh in self.screen_height_keys else 0)
+        self.screen_height_box.currentIndexChanged.connect(
+            lambda i: self.settings.update(screen_height=self.screen_height_keys[i]))
+        self.fit_keys = list(FIT_MODES)
+        self.fit_box = self._combo()
+        self.fit_box.setAccessibleName("Fit")
+        self.fit_box.setToolTip("How your screen is fitted to the TV when their shapes differ.")
+        for k in self.fit_keys:
+            self.fit_box.addItem(FIT_MODES[k])
+        sf = self.settings["screen_fit"]
+        self.fit_box.setCurrentIndex(self.fit_keys.index(sf) if sf in self.fit_keys else 0)
+        self.fit_box.currentIndexChanged.connect(
+            lambda i: self.settings.update(screen_fit=self.fit_keys[i]))
+        self.margin_keys = list(SCREEN_MARGINS)
+        self.margin_box = self._combo()
+        self.margin_box.setAccessibleName("Edge margin")
+        self.margin_box.setToolTip("If the picture is cut off at the edges (the receiver zooms in slightly), "
+                                   "leave a black border so everything stays visible.")
+        for k in self.margin_keys:
+            self.margin_box.addItem(SCREEN_MARGINS[k])
+        sm = self.settings["screen_margin"]
+        self.margin_box.setCurrentIndex(self.margin_keys.index(sm) if sm in self.margin_keys else 0)
+        self.margin_box.currentIndexChanged.connect(
+            lambda i: self.settings.update(screen_margin=self.margin_keys[i]))
+        sq = QGridLayout()
+        sq.setHorizontalSpacing(16)
+        sq.setVerticalSpacing(12)
+        for r, (text, box) in enumerate([("Show", self.screen_source_btn),
+                                         ("Resolution", self.screen_height_box),
+                                         ("Fit", self.fit_box),
+                                         ("Edge margin", self.margin_box)]):
+            lbl = QLabel(text)
+            lbl.setProperty("role", "secondary")
+            sq.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignVCenter)
+            sq.addWidget(box, r, 1)
+        sq.setColumnStretch(1, 1)
+        l4.addLayout(sq)
+        self.screen_boxes = (self.screen_source_btn, self.screen_height_box, self.fit_box, self.margin_box)
+        self.adapt_switch = ToggleSwitch(bool(self.settings["screen_adapt"]))
+        self.adapt_switch.toggled.connect(lambda on: self.settings.update(screen_adapt=on))
+        l4.addWidget(divider())
+        l4.addWidget(SettingRow("Adapt to my network", self.adapt_switch,
+                                "Lowers the picture quality if Wi-Fi struggles and restores it when it's steady."))
+        # Advanced: frame rate, bitrate, codec, device limits
+        self.advanced_btn = QPushButton("Advanced  ▾")
+        self.advanced_btn.setProperty("variant", "link")
+        self.advanced_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.advanced_btn.clicked.connect(self._toggle_advanced)
+        l4.addWidget(self.advanced_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.advanced = QWidget()
+        adv = QVBoxLayout(self.advanced)
+        adv.setContentsMargins(0, 0, 0, 0)
+        adv.setSpacing(12)
+        self.fps_keys = list(SCREEN_FPS_CHOICES)
+        self.fps_box = self._combo()
+        self.bitrate_box_keys = list(SCREEN_BITRATES)
+        self.video_bitrate_box = self._combo()
+        self.codec_keys = list(SCREEN_CODECS)
+        self.codec_box = self._combo()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(12)
+        for r, (text, box, keys, labels, key, default) in enumerate([
+            ("Frame rate", self.fps_box, self.fps_keys, SCREEN_FPS_CHOICES, "screen_fps", 0),
+            ("Video bitrate", self.video_bitrate_box, self.bitrate_box_keys, SCREEN_BITRATES, "screen_bitrate", 0),
+            ("Video codec", self.codec_box, self.codec_keys, SCREEN_CODECS, "screen_codec", "auto"),
+        ]):
+            box.setAccessibleName(text)
+            for k in keys:
+                box.addItem(labels[k])
+            saved = self.settings[key]
+            box.setCurrentIndex(keys.index(saved) if saved in keys else keys.index(default))
+            box.currentIndexChanged.connect(lambda i, k=keys, name=key: self.settings.update(**{name: k[i]}))
+            lbl = QLabel(text)
+            lbl.setProperty("role", "secondary")
+            grid.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignVCenter)
+            grid.addWidget(box, r, 1)
+        grid.setColumnStretch(1, 1)
+        adv.addLayout(grid)
+        self.limits_switch = ToggleSwitch(bool(self.settings["screen_ignore_limits"]))
+        self.limits_switch.toggled.connect(lambda on: self.settings.update(screen_ignore_limits=on))
+        adv.addWidget(SettingRow("Ignore the device's limits", self.limits_switch,
+                                 "Send the size and frame rate chosen even if the device says it shows less. "
+                                 "It may show a black screen or stop."))
+        self.advanced.hide()
+        l4.addWidget(self.advanced)
+        self.screen_boxes = (*self.screen_boxes, self.fps_box, self.video_bitrate_box, self.codec_box)
+        self.screen_switches = (self.adapt_switch, self.limits_switch)
+        self._sync_screen_source()
+        self.c4 = c4
+
         # General card
         c3 = card()
         l3 = QVBoxLayout(c3)
@@ -316,6 +480,7 @@ class MainWindow(QWidget):
         ver.setProperty("role", "muted")
         foot.addWidget(ver)
         root.addLayout(foot)
+        self._wire_live_updates()
 
     # ------------------------------------------------------- responsive layout
     WIDE_AT = 900
@@ -325,18 +490,20 @@ class MainWindow(QWidget):
         if wide == self.wide:
             return
         self.wide = wide
-        for c in (self.c1, self.c2, self.c3):
+        for c in (self.c1, self.c2, self.c3, self.c4):
             self.cards.removeWidget(c)
         if wide:
             self.cards.addWidget(self.c1, 0, 0)
             self.cards.addWidget(self.c2, 0, 1)
-            self.cards.addWidget(self.c3, 1, 0, 1, 2)
+            self.cards.addWidget(self.c4, 1, 0)
+            self.cards.addWidget(self.c3, 1, 1)
             self.cards.setColumnStretch(0, 1)
             self.cards.setColumnStretch(1, 1)
         else:
             self.cards.addWidget(self.c1, 0, 0)
             self.cards.addWidget(self.c2, 1, 0)
-            self.cards.addWidget(self.c3, 2, 0)
+            self.cards.addWidget(self.c4, 2, 0)
+            self.cards.addWidget(self.c3, 3, 0)
             self.cards.setColumnStretch(1, 0)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -363,9 +530,9 @@ class MainWindow(QWidget):
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
-    def _combo() -> QComboBox:
+    def _combo(cls=QComboBox) -> QComboBox:
         """Combo box with a stable width: long device names are elided, not stretched."""
-        box = QComboBox()
+        box = cls()
         box.setIconSize(QSize(16, 16))
         box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         box.setMinimumContentsLength(16)
@@ -380,6 +547,31 @@ class MainWindow(QWidget):
         self.status.style().polish(self.status)
         color = theme.ERROR if error else (theme.ACCENT if self.state == "casting" else theme.TEXT_3)
         self.status_icon.setPixmap(icon(icon_name, color).pixmap(16, 16))
+
+    def _sync_screen_source(self) -> None:
+        """Show the chosen display or window on the field; a window that has closed falls back to the main display."""
+        try:
+            infos = list_source_infos()
+        except Exception as e:
+            log.warning("Listing screens failed: %s", e)
+            infos = []
+        match = next((i for i in infos if i.spec == self.screen_source), None)
+        if match is None:
+            match = infos[0] if infos else None
+            self.screen_source = match.spec if match else "display:primary"
+        if match is None:
+            self.screen_source_btn.set_source("ph.monitor", "Mirror main display")
+        else:
+            self.screen_source_btn.set_source("ph.app-window" if match.kind == "window" else "ph.monitor", match.label)
+
+    def _pick_screen_source(self) -> None:
+        dialog = SourcePicker(self, self.screen_source)
+        if dialog.exec() and dialog.chosen:
+            self.screen_source = dialog.chosen
+            if not dialog.chosen.startswith("window:"):          # a window is gone next time
+                self.settings.update(screen_source=dialog.chosen)
+            self._sync_screen_source()
+            self._queue_apply()
 
     def _load_sources(self) -> None:
         try:
@@ -440,8 +632,13 @@ class MainWindow(QWidget):
 
     def _apply_state(self) -> None:
         idle = self.state == "idle"
-        for w in (self.speaker_box, self.source_box, self.quality_box, self.delay_seg, self.refresh_btn):
-            w.setEnabled(idle and (w is not self.speaker_box or bool(self.speakers)))
+        adjustable = self.state in ("idle", "casting")       # these can be changed while casting
+        self.speaker_box.setEnabled(idle and bool(self.speakers))
+        self.refresh_btn.setEnabled(idle)
+        for w in (self.source_box, self.quality_box, self.delay_seg, self.screen_switch):
+            w.setEnabled(adjustable)
+        for box in (*self.screen_boxes, *self.screen_switches):
+            box.setEnabled(adjustable and self.screen_switch.isChecked())
         if idle:
             self.cast_btn.set_variant("primary", "Start casting", "ph.play-fill")
             self.cast_btn.setEnabled(bool(self.speakers))
@@ -475,7 +672,8 @@ class MainWindow(QWidget):
         i = self.source_box.currentIndex()
         self.engine.start(sp.uuid, self.sources[i] if 0 <= i < len(self.sources) else "",
                           self.bitrate_keys[self.quality_box.currentIndex()],
-                          self.delay_keys[self.delay_seg.index], self.silence_switch.isChecked())
+                          self.delay_keys[self.delay_seg.index], self.silence_switch.isChecked(),
+                          screen=self._screen_options())
 
     def _refresh(self) -> None:
         self._set_status("Searching for speakers…", "ph.magnifying-glass")
@@ -492,6 +690,57 @@ class MainWindow(QWidget):
     def set_volume(self, pct: int) -> None:
         self.volume_touched = time.monotonic()
         self.slider.setValue(pct)
+
+    def _screen_options(self) -> ScreenOptions | None:
+        if not self.screen_switch.isChecked():
+            return None
+        self._sync_screen_source()                  # a window may have closed since it was chosen
+        return ScreenOptions(source=self.screen_source,
+                             height=self.screen_height_keys[self.screen_height_box.currentIndex()],
+                             fit=self.fit_keys[self.fit_box.currentIndex()],
+                             margin=self.margin_keys[self.margin_box.currentIndex()],
+                             adapt=self.adapt_switch.isChecked(),
+                             fps=self.fps_keys[self.fps_box.currentIndex()],
+                             bitrate=self.bitrate_box_keys[self.video_bitrate_box.currentIndex()],
+                             codec=self.codec_keys[self.codec_box.currentIndex()],
+                             ignore_limits=self.limits_switch.isChecked())
+
+    def _wire_live_updates(self) -> None:
+        """Changes made while casting take effect after a short pause (so flicking through choices
+        doesn't restart the stream at every step)."""
+        self._apply_timer = QTimer(self)
+        self._apply_timer.setSingleShot(True)
+        self._apply_timer.setInterval(600)
+        self._apply_timer.timeout.connect(self._apply_live)
+        for box in (self.source_box, self.quality_box, self.screen_height_box, self.fit_box, self.margin_box,
+                    self.fps_box, self.video_bitrate_box, self.codec_box):
+            box.currentIndexChanged.connect(lambda _i: self._queue_apply())
+        for switch in (self.screen_switch, self.adapt_switch, self.limits_switch):
+            switch.toggled.connect(lambda _on: self._queue_apply())
+        self.delay_seg.changed.connect(lambda _i: self._queue_apply())
+
+    def _queue_apply(self) -> None:
+        if self.state == "casting":
+            self._apply_timer.start()
+
+    def _apply_live(self) -> None:
+        if self.state != "casting":
+            return
+        i = self.source_box.currentIndex()
+        self.engine.update(source=self.sources[i] if 0 <= i < len(self.sources) else "",
+                           bitrate=self.bitrate_keys[self.quality_box.currentIndex()],
+                           delay_ms=self.delay_keys[self.delay_seg.index],
+                           screen=self._screen_options())
+
+    def _toggle_advanced(self) -> None:
+        show = not self.advanced.isVisible()
+        self.advanced.setVisible(show)
+        self.advanced_btn.setText("Advanced  ▴" if show else "Advanced  ▾")
+
+    def _on_screen_toggle(self, on: bool) -> None:
+        self.settings.update(mirror_screen=on)
+        for box in (*self.screen_boxes, *self.screen_switches):
+            box.setEnabled(self.state == "idle" and on)
 
     def _on_silence(self, on: bool) -> None:
         self.settings.update(silence_pc=on)

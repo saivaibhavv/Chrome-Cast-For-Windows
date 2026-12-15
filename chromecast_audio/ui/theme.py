@@ -132,6 +132,10 @@ def stylesheet(glyphs: dict[str, str] | None = None) -> str:
     QComboBox:hover {{ border-color: {LINE_STRONG}; }}
     QComboBox:focus {{ border-color: {ACCENT}; }}
     QComboBox:disabled {{ color: {TEXT_3}; }}
+    QPushButton[variant="field"] {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: {RADIUS_M}px;
+                                    padding: 0; min-height: 38px; max-height: 38px; text-align: left; }}
+    QPushButton[variant="field"]:hover {{ border-color: {LINE_STRONG}; }}
+    QPushButton[variant="field"]:focus {{ border-color: {ACCENT}; }}
     QComboBox::drop-down {{ border: none; width: 30px; }}
     QComboBox::down-arrow {{ image: url("{chevron}"); width: 12px; height: 12px; }}
     QComboBox::down-arrow:disabled {{ image: url("{chevron_off}"); }}

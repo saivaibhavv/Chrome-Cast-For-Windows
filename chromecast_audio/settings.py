@@ -17,6 +17,16 @@ DEFAULTS: dict[str, Any] = {
     "bitrate": 192000,         # Opus bitrate
     "delay_ms": 200,           # target playout delay negotiated with the speaker
     "silence_pc": True,
+    "mirror_screen": False,    # also show the PC's screen (TVs and set-top boxes only)
+    "screen_source": "display:primary",  # display:primary | display:<device> | all
+    "screen_height": 0,        # tallest picture to send; 0 = Auto (match the device, up to 1080p)
+    "screen_fit": "fit",       # fit | fill | stretch
+    "screen_margin": 0,        # percent of the picture to leave black on every side (TV overscan)
+    "screen_fps": 0,           # 0 = Auto (30)
+    "screen_bitrate": 0,       # Mbit/s; 0 = Auto (follows the picture size)
+    "screen_codec": "auto",    # auto | vp8 | h264
+    "screen_ignore_limits": False,  # send what was chosen even if the device says it shows less
+    "screen_adapt": True,      # lower the picture quality automatically when the network struggles
     "autostart": False,
     "window_geometry": None,   # last window size/position (Qt saveGeometry, base64)
     "pc_muted_device": None,   # device name we muted; restored on next launch after a crash

@@ -41,6 +41,7 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 
 ## Features
 
+- **Show your screen on a TV or set-top box**, with sound and in sync. Mirror your main screen or just one window (pick it from a picture grid, like Alt+Tab), choose the resolution (Auto up to 4K), how it fits the TV (fit, fill or stretch) and an edge margin for devices that cut off the edges. *Adapt to my network* lowers the quality by itself when Wi-Fi struggles. Advanced settings cover frame rate up to 60, bitrate up to 60 Mbit/s and VP8 or H.264. Everything can be changed while casting. Speakers just get the sound.
 - **All system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
 - **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
 - **Real output-level meter**, speaker volume, and an option to **mute the PC while casting** so you don't hear an echo.
@@ -153,7 +154,7 @@ The wire formats follow Google's open-source reference implementation, [Open Scr
 ```powershell
 "Chromecast Audio.exe" --list                    # speakers on the network
 "Chromecast Audio.exe" --list-sources            # Windows output devices
-"Chromecast Audio.exe" --speaker "Living Room" [--bitrate 192] [--delay 200] [--silence-pc] [--volume 40]
+"Chromecast Audio.exe" --speaker "Living Room" [--bitrate 192] [--delay 200] [--silence-pc] [--volume 40] [--screen [auto|720|1080]] [--screen-source display:primary] [--screen-fit fit] [--screen-margin 5] [--screen-fps 60] [--screen-bitrate 25] [--screen-codec vp8] [--no-adapt]
 "Chromecast Audio.exe" --tray                    # start hidden in the tray
 ```
 
