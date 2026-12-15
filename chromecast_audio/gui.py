@@ -259,9 +259,7 @@ class MainWindow(QWidget):
         self.speaker_row.hide()
 
         self.cast_btn = PrimaryButton("Start casting")
-        self.cast_btn.setFixedWidth(168)
         self.cast_btn.clicked.connect(self._toggle)
-        self.activity.controls.addWidget(self.cast_btn, 0, Qt.AlignmentFlag.AlignTop)
         vol = QHBoxLayout()
         vol.setSpacing(10)
         self.vol_icon = QLabel()
@@ -279,7 +277,7 @@ class MainWindow(QWidget):
         self.vol_value.setFixedWidth(36)
         self.vol_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         vol.addWidget(self.vol_value)
-        self.activity.controls.addLayout(vol, 1)
+        self.activity.set_controls(self.cast_btn, vol)
         self.c1 = self.activity
 
         # Insights: live charts while casting (how fast the speaker answers, how loud, how steady)

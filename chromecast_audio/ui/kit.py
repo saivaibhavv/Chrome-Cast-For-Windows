@@ -19,6 +19,7 @@ from PySide6.QtGui import QBrush, QColor, QFontMetrics, QLinearGradient, QPainte
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
@@ -459,13 +460,52 @@ class LiveActivity(QFrame):
         lay.addLayout(head)
         self.spectrum = Spectrum()
         lay.addWidget(self.spectrum)
-        self.controls = QHBoxLayout()
-        self.controls.setSpacing(14)
+        self.controls = QGridLayout()                     # Start/Stop and the volume: side by side, stacked when narrow
+        self.controls.setHorizontalSpacing(14)
+        self.controls.setVerticalSpacing(12)
         lay.addLayout(self.controls)
+        self._action: QWidget | None = None
+        self._volume: QHBoxLayout | None = None
+        self._stacked: bool | None = None
         self._detail_text = ""
         self._revert = QTimer(self)
         self._revert.setSingleShot(True)
         self._revert.timeout.connect(self._show_detail)
+
+    NARROW = 470
+
+    def set_controls(self, action: QWidget, volume: QHBoxLayout) -> None:
+        """The Start/Stop button and the volume row. The button keeps a fixed width beside the volume and
+        takes the whole row, with the volume under it, when the window is narrow."""
+        self._action, self._volume = action, volume
+        self._place_controls()
+
+    def _place_controls(self) -> None:
+        if self._action is None or self._volume is None:
+            return
+        stacked = self.width() < self.NARROW
+        if stacked == self._stacked:
+            return
+        self._stacked = stacked
+        self.controls.removeWidget(self._action)
+        self.controls.removeItem(self._volume)
+        if stacked:
+            self._action.setMinimumWidth(0)
+            self._action.setMaximumWidth(16777215)
+            self.controls.addWidget(self._action, 0, 0)
+            self.controls.addLayout(self._volume, 1, 0)
+            self.controls.setColumnStretch(0, 1)
+            self.controls.setColumnStretch(1, 0)
+        else:
+            self._action.setFixedWidth(168)
+            self.controls.addWidget(self._action, 0, 0, Qt.AlignmentFlag.AlignTop)
+            self.controls.addLayout(self._volume, 0, 1)
+            self.controls.setColumnStretch(0, 0)
+            self.controls.setColumnStretch(1, 1)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._place_controls()
 
     # -- state
     def set_state(self, state: str) -> None:

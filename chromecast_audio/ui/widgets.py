@@ -103,6 +103,7 @@ class ToggleSwitch(QAbstractButton):
         self._pos = Spring(1.0 if checked else 0.0, SPRING["glide"], self, lambda _v: self.update())
         self._press = Spring(0.0, _PRESS, self, lambda _v: self.update())
         self.setCheckable(True)
+        self.toggled.connect(self._on_toggled)
         super().setChecked(checked)               # starts in place: nothing animates on first paint
         self._pos.set(1.0 if checked else 0.0, instant=True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -111,8 +112,13 @@ class ToggleSwitch(QAbstractButton):
     def sizeHint(self) -> QSize:
         return QSize(self.W, self.H)
 
-    def checkStateSet(self) -> None:  # noqa: N802 - runs on every setChecked, even with signals blocked
+    def setChecked(self, checked: bool) -> None:  # noqa: N802 - the thumb follows even when signals are blocked
+        super().setChecked(checked)
         self._pos.set(1.0 if self.isChecked() else 0.0)
+
+    def _on_toggled(self, checked: bool) -> None:
+        """A click, a key press or a program: whichever way it was toggled, the thumb glides to match."""
+        self._pos.set(1.0 if checked else 0.0)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if self.isEnabled() and e.button() == Qt.MouseButton.LeftButton:

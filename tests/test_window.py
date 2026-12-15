@@ -185,3 +185,13 @@ def test_casting_opens_the_insights_and_feeds_them_each_second(win):
     win._sample_stats()
     win._on_event("state", {"state": "idle", "message": "Stopped"})
     assert win.insights.isHidden() and not win._stats.isActive()
+
+
+def test_the_hero_stacks_the_volume_under_the_button_when_narrow(app, win):
+    win.resize(400, 800)
+    win.show()
+    app.processEvents()
+    assert win.slider.y() > win.cast_btn.y() + win.cast_btn.height() - 4 and win.cast_btn.width() > 300
+    win.resize(540, 800)
+    app.processEvents()
+    assert abs(win.slider.y() - win.cast_btn.y()) < win.cast_btn.height() and win.cast_btn.width() == 168
