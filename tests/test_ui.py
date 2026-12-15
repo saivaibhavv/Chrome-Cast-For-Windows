@@ -50,3 +50,23 @@ def test_widgets_render(app, mode):
     seg.changed.connect(seen.append)
     seg._select(2)
     assert seg.index == 2 and seen == [2]
+
+
+def test_source_picker_lists_every_source_and_returns_the_choice(app, monkeypatch):
+    from chromecast_audio import screen
+    from chromecast_audio.ui import source_picker, theme
+
+    theme.apply("dark")
+    infos = [
+        screen.SourceInfo("display:primary", "display", "Mirror main display", "1366×768", (0, 0, 1366, 768)),
+        screen.SourceInfo("window:99", "window", "A very long window title " * 6, "code.exe", (0, 0, 800, 600), 99),
+    ]
+    monkeypatch.setattr(screen, "list_source_infos", lambda: infos)
+    dialog = source_picker.SourcePicker(None, current="window:99")
+    assert set(dialog.tiles) == {"display:primary", "window:99"}
+    assert dialog.tiles["window:99"].property("current") is True
+    assert dialog.tiles["display:primary"].property("current") is False
+    assert "…" in dialog.tiles["window:99"].text().split("\n")[0]          # long titles are shortened
+    assert not dialog.tiles["display:primary"].icon().isNull()
+    dialog.tiles["display:primary"].click()
+    assert dialog.chosen == "display:primary" and dialog.result() == 1
