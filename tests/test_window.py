@@ -1,0 +1,187 @@
+"""The main window with the kit components: it is driven through its states with the system calls stubbed out."""
+
+import os
+import types
+
+import pytest
+
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def speaker(name, uuid, group=False):
+    return types.SimpleNamespace(name=name, uuid=uuid, label=name + (" (group)" if group else ""), is_group=group)
+
+
+@pytest.fixture
+def win(app, monkeypatch, tmp_path):
+    """A MainWindow that never touches the registry, the network or the audio devices."""
+    monkeypatch.setenv("CHROMECAST_AUDIO_HOME", str(tmp_path))
+    monkeypatch.setenv("CHROMECAST_AUDIO_REDUCED_MOTION", "1")
+    from chromecast_audio import autostart, gui
+    from chromecast_audio.engine import Engine
+    from chromecast_audio.ui import motion, theme
+
+    monkeypatch.setattr(motion, "_reduced", True)
+    monkeypatch.setattr(Engine, "start_discovery", lambda self: None)
+    monkeypatch.setattr(Engine, "shutdown", lambda self: None)
+    monkeypatch.setattr(autostart, "repair", lambda: None)
+    monkeypatch.setattr(autostart, "is_enabled", lambda: False)
+    monkeypatch.setattr(gui, "promote_tray_icon", lambda: None)
+    monkeypatch.setattr(gui, "list_output_devices", lambda: ("Speakers", ["Speakers", "Headphones"]))
+    monkeypatch.setattr(gui, "list_source_infos", lambda: [])
+    theme.apply("dark")
+    theme.load_fonts()
+    app.setStyleSheet(theme.stylesheet())
+    w = gui.MainWindow(gui.Bridge(), start_hidden=True)
+    w.engine.speakers = lambda: []
+    yield w
+    w.quitting = True
+    w.tray.hide()
+    w.close()
+
+
+def test_no_speakers_shows_the_empty_card_not_a_switcher(win):
+    win._update_speakers()
+    assert win.empty.isHidden() is False and win.speaker_row.isHidden() is True
+    assert win.speaker_box.count() == 0                      # no fake "Searching..." row any more
+    assert not win.cast_btn.isEnabled()
+
+
+def test_found_speakers_fill_the_switcher_with_subtitles(win):
+    from chromecast_audio.ui.kit import SpeakerSelect
+
+    win.engine.speakers = lambda: [speaker("Living Room", "a"), speaker("Whole home", "b", group=True)]
+    win._update_speakers()
+    assert win.empty.isHidden() and not win.speaker_row.isHidden()
+    box = win.speaker_box
+    assert box.count() == 2
+    assert box.itemData(0, SpeakerSelect.SUB_ROLE) == "Cast speaker"
+    assert box.itemData(1, SpeakerSelect.SUB_ROLE) == "Speaker group"
+    assert box.itemData(1, SpeakerSelect.GROUP_ROLE) is True
+    assert win.cast_btn.isEnabled() and win.selected_speaker().name == "Living Room"
+    assert "Living Room" in win.activity.detail.text()
+
+
+def test_casting_runs_the_clock_and_idle_stops_it(win):
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    win._on_event("state", {"state": "casting", "message": "Casting to Living Room"})
+    assert win.state == "casting" and win.cast_started is not None and win._elapsed.isActive()
+    assert win.status.text() == "Casting to Living Room"
+    assert win.pill.state == "casting" and win.activity.state == "casting"
+    win.cast_started -= 3725                                      # an hour, two minutes, five seconds
+    win._tick_elapsed()
+    assert win.activity.value.text() == "1:02:05" and not win.activity.value.isHidden()
+    win._on_event("state", {"state": "idle", "message": "Stopped"})
+    assert win.cast_started is None and not win._elapsed.isActive() and win.activity.value.isHidden()
+
+
+def test_changes_while_casting_report_applying_then_applied(win):
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    sent = []
+    win.engine.update = lambda **kw: sent.append(kw)
+    win._on_event("state", {"state": "casting", "message": "Casting"})
+    win.delay_seg._select(2)
+    assert win.activity.detail.text() == "Applying changes…"      # Save State: saving
+    win._apply_live()
+    assert sent and "Changes applied" in win.activity.detail.text()
+    win.activity._show_detail()                                    # the line goes back after a moment
+    assert "Living Room" in win.activity.detail.text()
+
+
+def test_an_error_tints_the_activity_and_the_alert_folds_open_and_shut(win):
+    win._on_event("error", {"message": "The speaker didn't answer."})
+    assert win.pill.state == "error" and win.activity.state == "error"
+    assert win.status.property("role") == "error" and win.status_is_error
+    win._on_event("firewall", {"show": True})
+    assert win.banner_open and not win.banner.isHidden()
+    win._on_event("firewall", {"show": False})
+    assert not win.banner_open and win.banner.isHidden()
+
+
+def test_advanced_accordion_opens_and_shuts_with_its_chevron(win):
+    assert win.advanced.isHidden() and not win.advanced_open
+    win.advanced_btn.click()
+    assert win.advanced_open and not win.advanced.isHidden() and win.advanced_btn._angle == 180.0
+    win.advanced_btn.click()
+    assert not win.advanced_open and win.advanced.isHidden() and win.advanced_btn._angle == 0.0
+
+
+def test_window_renders_in_both_layouts_and_themes(win):
+    from chromecast_audio.ui import theme
+
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    for mode in ("dark", "light"):
+        theme.apply(mode)
+        for width in (420, 540, 1000):
+            win.resize(width, 900)
+            win.show()
+            pm = win.grab()
+            assert not pm.isNull() and pm.width() >= width - 1
+    theme.apply("dark")
+
+
+def test_clicking_the_settings_controls_drives_what_is_cast(app, win):
+    """Real mouse clicks on the tabs, chips, cards and the quality slider end up in the cast options."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    def click(widget, x, y=None):
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(int(x), int(y if y is not None else widget.height() / 2)))
+
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    win.resize(540, 900)
+    win.show()
+    app.processEvents()
+    assert win.c2.isVisible() and not win.c4.isVisible()            # Audio first
+    click(win.tabs_seg, win.tabs_seg.width() * 0.5)                 # the Screen tab
+    app.processEvents()
+    assert win.pages.index == 1 and win.c4.isVisible() and not win.c2.isVisible()
+    win.screen_switch.setChecked(True)
+    chips = win.screen_height_box
+    rects, _ = chips._layout(chips.width())
+    click(chips, *rects[chips.items.index(("1080p", "sharp", ""))].center().toTuple())
+    assert win.settings["screen_height"] == 1080 and chips.currentText() == "1080p"
+    click(win.fit_box, win.fit_box._card(2).center().x())           # the Stretch card
+    assert win.settings["screen_fit"] == "stretch"
+    opts = win._screen_options()
+    assert opts.height == 1080 and opts.fit == "stretch"
+    click(win.tabs_seg, win.tabs_seg.width() * 0.17)                # back to Audio
+    app.processEvents()
+    assert win.c2.isVisible()
+    click(win.quality_box, 0, 30)                                   # the far left stop: the weakest Wi-Fi setting
+    click(win.delay_seg, win.delay_seg._card(2).center().x())       # Steady
+    started = []
+    win.engine.start = lambda *a, **kw: started.append((a, kw))
+    win._start()
+    (args, _kw), = started
+    assert args[2] == 32000 and args[3] == 400                      # bitrate, delay
+    assert "Very weak" in win.quality_box.currentText() and "32 kbps" in win.activity.detail.text()
+
+
+def test_casting_opens_the_insights_and_feeds_them_each_second(win):
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    assert win.insights.isHidden() and not win._stats.isActive()
+    win._on_event("state", {"state": "casting", "message": "Casting"})
+    assert not win.insights.isHidden() and win._stats.isActive()
+    win.engine.stats = lambda: {"rtt_ms": 42.0, "dropped": 0, "retransmits": 1}
+    win.engine.levels.extend([0.2, 0.4])
+    win._sample_stats()
+    win.engine.stats = lambda: {"rtt_ms": 44.0, "dropped": 0, "retransmits": 4}
+    win._sample_stats()
+    assert win.insights.latency.chart.values == [42.0, 44.0]
+    assert win.insights.stability.chart.values == [0, 3]              # per second, not the running total
+    win.engine.stats = lambda: {}                                     # nothing yet from a stream that just ended
+    win._sample_stats()
+    win._on_event("state", {"state": "idle", "message": "Stopped"})
+    assert win.insights.isHidden() and not win._stats.isActive()

@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -45,16 +44,32 @@ from .screen import (
     list_source_infos,
 )
 from .settings import Settings
-from .ui import theme
+from .ui import motion, theme
+from .ui.charts import Insights, unit_level
+from .ui.choices import ChipGroup, ChoiceCards, StepSlider, fit_picture
+from .ui.kit import (
+    AccordionTrigger,
+    Alert,
+    Empty,
+    FadeStack,
+    LiveActivity,
+    SpeakerSelect,
+    cover_colors,
+    desc_label,
+    field,
+    split_label,
+)
+from .ui.motion import Collapse
 from .ui.source_picker import SourcePicker
 from .ui.widgets import (
-    LevelMeter,
+    ChipButton,
+    Combo,
+    IconButton,
     PrimaryButton,
     SegmentedControl,
     SettingRow,
-    StatusPill,
     ToggleSwitch,
-    caption,
+    VolumeSlider,
     card,
     divider,
 )
@@ -191,56 +206,68 @@ class MainWindow(QWidget):
         titles = QVBoxLayout()
         titles.setSpacing(0)
         title = QLabel(APP_NAME)
-        title.setFont(theme.font(14.5, W.DemiBold, spacing=-1.5))
+        title.setProperty("role", "app-title")
         subtitle = QLabel("Play everything on this PC through a Cast speaker")
-        subtitle.setProperty("role", "secondary")
+        subtitle.setProperty("role", "muted")
         subtitle.setWordWrap(True)
-        subtitle.setFont(theme.font(9))
         titles.addWidget(title)
         titles.addWidget(subtitle)
         head.addLayout(titles, 1)
-        self.pill = StatusPill()
-        self.pill.set_state("idle")
-        head.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignTop)
         root.addLayout(head)
 
-        # Speaker card
-        c1 = card()
-        l1 = QVBoxLayout(c1)
-        l1.setContentsMargins(18, 16, 18, 18)
-        l1.setSpacing(10)
-        cap_row = QHBoxLayout()
-        cap_row.addWidget(caption("Speaker"))
-        cap_row.addStretch(1)
-        self.bars = LevelMeter(lambda: self.engine.levels)
-        cap_row.addWidget(self.bars)
-        l1.addLayout(cap_row)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.speaker_box = self._combo()
+        # Hero (after the kit's Now Playing capsule): the speaker, what is happening, the time cast, a live
+        # waveform, Start/Stop and the volume
+        self.activity = LiveActivity()
+        self.status, self.status_icon, self.pill = self.activity.title, self.activity.avatar, self.activity.pill
+        self.activity.set_state("idle")
+        self.cast_started: float | None = None
+        self._elapsed = QTimer(self)
+        self._elapsed.setInterval(1000)
+        self._elapsed.timeout.connect(self._tick_elapsed)
+
+        # Alert: the firewall may be blocking the speaker (folds open only when it is)
+        fw = ChipButton("Allow in Firewall")
+        fw.clicked.connect(self._fix_firewall)
+        self.banner = Alert("ph.warning", theme.WARN_ICON, "Windows Firewall may be blocking this app",
+                            "The speaker isn't answering. Allow the app through the firewall, then start casting again.",
+                            action=fw)
+        self.banner.hide()
+        self.banner_fold = Collapse(self.banner)
+        self.banner_open = False
+        root.addWidget(self.banner)
+
+        self.bars = self.activity.spectrum
+        self.bars.source = lambda: self.engine.levels
+        self.bars.level.connect(self.pill.set_level)          # the Live dot glows with the audio
+        # Team Switcher: the speaker, drawn as a cover with its name over a subtitle
+        self.speaker_row = QWidget()
+        row = QHBoxLayout(self.speaker_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.speaker_box = SpeakerSelect()
         self.speaker_box.activated.connect(lambda _i: self._sync_selected())
         self.speaker_box.setAccessibleName("Speaker")
         row.addWidget(self.speaker_box, 1)
-        self.refresh_btn = QPushButton()
-        self.refresh_btn.setProperty("variant", "icon")
-        self.refresh_btn.setIcon(icon("ph.arrows-clockwise"))
+        self.activity.select_slot.addWidget(self.speaker_row)
+        self.refresh_btn = IconButton("ph.arrows-clockwise")
         self.refresh_btn.setToolTip("Search for speakers again")
         self.refresh_btn.setAccessibleName("Refresh speakers")
         self.refresh_btn.clicked.connect(self._refresh)
-        row.addWidget(self.refresh_btn)
-        l1.addLayout(row)
+        self.activity.top.addWidget(self.refresh_btn)
+        # Empty: shown (with the spinner) while no speaker has answered yet
+        self.empty = Empty("Looking for speakers", "The PC and the speaker must be on the same Wi-Fi.")
+        self.activity.select_slot.addWidget(self.empty)
+        self.speaker_row.hide()
 
         self.cast_btn = PrimaryButton("Start casting")
+        self.cast_btn.setFixedWidth(168)
         self.cast_btn.clicked.connect(self._toggle)
-        l1.addSpacing(4)
-        l1.addWidget(self.cast_btn)
-
+        self.activity.controls.addWidget(self.cast_btn, 0, Qt.AlignmentFlag.AlignTop)
         vol = QHBoxLayout()
         vol.setSpacing(10)
         self.vol_icon = QLabel()
         self.vol_icon.setPixmap(icon("ph.speaker-high").pixmap(18, 18))
         vol.addWidget(self.vol_icon)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider = VolumeSlider()
         self.slider.setRange(0, 100)
         self.slider.setValue(50)
         self.slider.setAccessibleName("Speaker volume")
@@ -248,158 +275,151 @@ class MainWindow(QWidget):
         vol.addWidget(self.slider, 1)
         self.vol_value = QLabel("—")
         self.vol_value.setProperty("role", "value")
+        self.vol_value.setFont(theme.tabular_font(9))          # digits keep their width as it changes
         self.vol_value.setFixedWidth(36)
         self.vol_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         vol.addWidget(self.vol_value)
-        l1.addSpacing(2)
-        l1.addLayout(vol)
-        self.c1 = c1
+        self.activity.controls.addLayout(vol, 1)
+        self.c1 = self.activity
+
+        # Insights: live charts while casting (how fast the speaker answers, how loud, how steady)
+        self.insights = Insights()
+        self.insights.hide()
+        self.insights_fold = Collapse(self.insights)
+        self._stats = QTimer(self)
+        self._stats.setInterval(1000)
+        self._stats.timeout.connect(self._sample_stats)
+        self._lost_total: int | None = None
         self.cards = QGridLayout()
         self.cards.setSpacing(14)
         root.addLayout(self.cards)
 
-        # Audio card
-        c2 = card()
-        g = QGridLayout(c2)
-        g.setContentsMargins(18, 16, 18, 18)
-        g.setHorizontalSpacing(16)
-        g.setVerticalSpacing(12)
-        g.addWidget(caption("Audio"), 0, 0, 1, 2)
+        # Audio page
+        c2 = QWidget()
+        g = QVBoxLayout(c2)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setSpacing(18)
+        g.addWidget(desc_label("What plays, and how it sounds."))
         self.source_box = self._combo()
-        self.source_box.setAccessibleName("Play from")
-        self.quality_box = self._combo()
-        self.quality_box.setAccessibleName("Quality")
-        self.bitrate_keys = list(BITRATES)
+        g.addWidget(field("Play from", self.source_box))
+        # Quality: a slider with a stop for every bitrate, weakest Wi-Fi on the left
+        self.quality_box = StepSlider()
+        self.quality_box.setEnds("Weak Wi-Fi", "Best sound")
+        self.bitrate_keys = sorted(BITRATES)
         for b in self.bitrate_keys:
-            self.quality_box.addItem(BITRATES[b])
+            name = BITRATES[b].partition(" - ")[2]
+            self.quality_box.addItem(name[:1].upper() + name[1:], f"{b // 1000} kbps")
         b = self.settings["bitrate"]
-        self.quality_box.setCurrentIndex(self.bitrate_keys.index(b) if b in self.bitrate_keys else 1)
+        self.quality_box.setCurrentIndex(self.bitrate_keys.index(b) if b in self.bitrate_keys
+                                         else self.bitrate_keys.index(256000))
+        g.addWidget(field("Quality", self.quality_box))
+        # Delay: three cards
         self.delay_keys = list(DELAYS)
+        names = {100: ("Instant", "ph.lightning"), 200: ("Balanced", "ph.gauge"), 400: ("Steady", "ph.shield-check")}
+        self.delay_seg = ChoiceCards()
+        for k in self.delay_keys:
+            title, picture = names.get(k, (f"{k / 1000:g} s", "ph.timer"))
+            self.delay_seg.addItem(title, f"{k / 1000:g} s", picture)
         dl = self.settings["delay_ms"]
-        self.delay_seg = SegmentedControl([f"{k / 1000:g} s" for k in self.delay_keys],
-                                          self.delay_keys.index(dl) if dl in self.delay_keys else 1)
-        self.delay_seg.setAccessibleName("Delay")
-        for r, (label, widget, hint) in enumerate([
-            ("Play from", self.source_box, None),
-            ("Quality", self.quality_box, None),
-            ("Delay", self.delay_seg, "Speaker buffer. Longer is steadier on weak Wi-Fi."),
-        ], start=1):
-            lbl = QLabel(label)
-            lbl.setProperty("role", "secondary")
-            g.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignVCenter)
-            g.addWidget(widget, r, 1)
-            if hint:
-                widget.setToolTip(hint)
-        g.setColumnStretch(1, 1)
+        self.delay_seg.setCurrentIndex(self.delay_keys.index(dl) if dl in self.delay_keys else 1)
+        g.addWidget(field("Delay", self.delay_seg, "The speaker's buffer. Longer is steadier on weak Wi-Fi."))
+        g.addStretch(1)
         self.c2 = c2
 
         # Screen card
-        c4 = card()
+        c4 = QWidget()
         l4 = QVBoxLayout(c4)
-        l4.setContentsMargins(18, 16, 18, 18)
+        l4.setContentsMargins(0, 0, 0, 0)
         l4.setSpacing(12)
-        l4.addWidget(caption("Screen"))
+        l4.addWidget(desc_label("Show this PC's screen on a TV or set-top box."))
         self.screen_switch = ToggleSwitch(bool(self.settings["mirror_screen"]))
         self.screen_switch.toggled.connect(self._on_screen_toggle)
         l4.addWidget(SettingRow("Show my screen", self.screen_switch,
                                 "Puts your PC's screen on a TV or set-top box, with the sound. "
-                                "Not for speakers."))
+                                "Not for speakers.", icon="ph.monitor-play"))
         self.screen_source_btn = SourceField()
         self.screen_source_btn.setAccessibleName("What to show")
         self.screen_source_btn.clicked.connect(self._pick_screen_source)
         self.screen_source = self.settings["screen_source"]
         self.screen_height_keys = list(SCREEN_HEIGHTS)
-        self.screen_height_box = self._combo()
-        self.screen_height_box.setAccessibleName("Resolution")
+        self.screen_height_box = ChipGroup()
         for k in self.screen_height_keys:
-            self.screen_height_box.addItem(SCREEN_HEIGHTS[k])
+            self.screen_height_box.addItem(*split_label(SCREEN_HEIGHTS[k]))
         sh = self.settings["screen_height"]
         self.screen_height_box.setCurrentIndex(self.screen_height_keys.index(sh)
                                                if sh in self.screen_height_keys else 0)
         self.screen_height_box.currentIndexChanged.connect(
             lambda i: self.settings.update(screen_height=self.screen_height_keys[i]))
         self.fit_keys = list(FIT_MODES)
-        self.fit_box = self._combo()
-        self.fit_box.setAccessibleName("Fit")
+        self.fit_box = ChoiceCards()
         self.fit_box.setToolTip("How your screen is fitted to the TV when their shapes differ.")
+        fit_help = {"fit": "All visible", "fill": "Crops edges", "stretch": "Distorts"}
         for k in self.fit_keys:
-            self.fit_box.addItem(FIT_MODES[k])
+            self.fit_box.addItem(split_label(FIT_MODES[k])[0], fit_help.get(k, ""), fit_picture(k))
         sf = self.settings["screen_fit"]
         self.fit_box.setCurrentIndex(self.fit_keys.index(sf) if sf in self.fit_keys else 0)
         self.fit_box.currentIndexChanged.connect(
             lambda i: self.settings.update(screen_fit=self.fit_keys[i]))
         self.margin_keys = list(SCREEN_MARGINS)
-        self.margin_box = self._combo()
-        self.margin_box.setAccessibleName("Edge margin")
+        self.margin_box = ChipGroup()
         self.margin_box.setToolTip("If the picture is cut off at the edges (the receiver zooms in slightly), "
                                    "leave a black border so everything stays visible.")
         for k in self.margin_keys:
-            self.margin_box.addItem(SCREEN_MARGINS[k])
+            self.margin_box.addItem(*(split_label(SCREEN_MARGINS[k]) if k == 0 else
+                                      (SCREEN_MARGINS[k], "A black border keeps the edges in view")))
         sm = self.settings["screen_margin"]
         self.margin_box.setCurrentIndex(self.margin_keys.index(sm) if sm in self.margin_keys else 0)
         self.margin_box.currentIndexChanged.connect(
             lambda i: self.settings.update(screen_margin=self.margin_keys[i]))
-        sq = QGridLayout()
-        sq.setHorizontalSpacing(16)
-        sq.setVerticalSpacing(12)
-        for r, (text, box) in enumerate([("Show", self.screen_source_btn),
-                                         ("Resolution", self.screen_height_box),
-                                         ("Fit", self.fit_box),
-                                         ("Edge margin", self.margin_box)]):
-            lbl = QLabel(text)
-            lbl.setProperty("role", "secondary")
-            sq.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignVCenter)
-            sq.addWidget(box, r, 1)
-        sq.setColumnStretch(1, 1)
+        sq = QVBoxLayout()
+        sq.setSpacing(18)
+        for text, box in (("Show", self.screen_source_btn), ("Resolution", self.screen_height_box),
+                          ("Fit", self.fit_box), ("Edge margin", self.margin_box)):
+            sq.addWidget(field(text, box))
         l4.addLayout(sq)
         self.screen_boxes = (self.screen_source_btn, self.screen_height_box, self.fit_box, self.margin_box)
         self.adapt_switch = ToggleSwitch(bool(self.settings["screen_adapt"]))
         self.adapt_switch.toggled.connect(lambda on: self.settings.update(screen_adapt=on))
         l4.addWidget(divider())
         l4.addWidget(SettingRow("Adapt to my network", self.adapt_switch,
-                                "Lowers the picture quality if Wi-Fi struggles and restores it when it's steady."))
+                                "Lowers the picture quality if Wi-Fi struggles and restores it when it's steady.",
+                                icon="ph.wifi-high"))
         # Advanced: frame rate, bitrate, codec, device limits
-        self.advanced_btn = QPushButton("Advanced  ▾")
-        self.advanced_btn.setProperty("variant", "link")
-        self.advanced_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.advanced_btn = AccordionTrigger("Advanced")
         self.advanced_btn.clicked.connect(self._toggle_advanced)
-        l4.addWidget(self.advanced_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        l4.addWidget(self.advanced_btn)
         self.advanced = QWidget()
         adv = QVBoxLayout(self.advanced)
         adv.setContentsMargins(0, 0, 0, 0)
         adv.setSpacing(12)
         self.fps_keys = list(SCREEN_FPS_CHOICES)
-        self.fps_box = self._combo()
+        self.fps_box = ChipGroup()
         self.bitrate_box_keys = list(SCREEN_BITRATES)
-        self.video_bitrate_box = self._combo()
+        self.video_bitrate_box = StepSlider()
         self.codec_keys = list(SCREEN_CODECS)
-        self.codec_box = self._combo()
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(12)
-        for r, (text, box, keys, labels, key, default) in enumerate([
+        self.codec_box = ChipGroup()
+        grid = QVBoxLayout()
+        grid.setSpacing(18)
+        for text, box, keys, labels, key, default in ([
             ("Frame rate", self.fps_box, self.fps_keys, SCREEN_FPS_CHOICES, "screen_fps", 0),
             ("Video bitrate", self.video_bitrate_box, self.bitrate_box_keys, SCREEN_BITRATES, "screen_bitrate", 0),
             ("Video codec", self.codec_box, self.codec_keys, SCREEN_CODECS, "screen_codec", "auto"),
         ]):
-            box.setAccessibleName(text)
             for k in keys:
-                box.addItem(labels[k])
+                box.addItem(*split_label(labels[k]))
             saved = self.settings[key]
             box.setCurrentIndex(keys.index(saved) if saved in keys else keys.index(default))
             box.currentIndexChanged.connect(lambda i, k=keys, name=key: self.settings.update(**{name: k[i]}))
-            lbl = QLabel(text)
-            lbl.setProperty("role", "secondary")
-            grid.addWidget(lbl, r, 0, Qt.AlignmentFlag.AlignVCenter)
-            grid.addWidget(box, r, 1)
-        grid.setColumnStretch(1, 1)
+            grid.addWidget(field(text, box))
         adv.addLayout(grid)
         self.limits_switch = ToggleSwitch(bool(self.settings["screen_ignore_limits"]))
         self.limits_switch.toggled.connect(lambda on: self.settings.update(screen_ignore_limits=on))
         adv.addWidget(SettingRow("Ignore the device's limits", self.limits_switch,
                                  "Send the size and frame rate chosen even if the device says it shows less. "
-                                 "It may show a black screen or stop."))
+                                 "It may show a black screen or stop.", icon="ph.warning-circle"))
         self.advanced.hide()
+        self.advanced_fold = Collapse(self.advanced)
+        self.advanced_open = False
         l4.addWidget(self.advanced)
         self.screen_boxes = (*self.screen_boxes, self.fps_box, self.video_bitrate_box, self.codec_box)
         self.screen_switches = (self.adapt_switch, self.limits_switch)
@@ -407,56 +427,46 @@ class MainWindow(QWidget):
         self.c4 = c4
 
         # General card
-        c3 = card()
+        c3 = QWidget()
         l3 = QVBoxLayout(c3)
-        l3.setContentsMargins(18, 16, 18, 16)
+        l3.setContentsMargins(0, 0, 0, 0)
         l3.setSpacing(12)
-        l3.addWidget(caption("General"))
+        l3.addWidget(desc_label("How the app starts and behaves."))
         self.silence_switch = ToggleSwitch(bool(self.settings["silence_pc"]))
         self.silence_switch.toggled.connect(self._on_silence)
         l3.addWidget(SettingRow("Mute this PC while casting", self.silence_switch,
-                                "Avoids hearing the sound twice."))
+                                "Avoids hearing the sound twice.", icon="ph.speaker-slash"))
         l3.addWidget(divider())
         self.autocast_switch = ToggleSwitch(bool(self.settings["autostart"]))
         self.autocast_switch.toggled.connect(lambda on: self.settings.update(autostart=on))
         l3.addWidget(SettingRow("Cast when the app opens", self.autocast_switch,
-                                "Reconnects to the last speaker automatically."))
+                                "Reconnects to the last speaker automatically.", icon="ph.lightning"))
         l3.addWidget(divider())
         self.startup_switch = ToggleSwitch(False)
         self.startup_switch.toggled.connect(self._on_startup)
         l3.addWidget(SettingRow("Open when Windows starts", self.startup_switch,
-                                "Starts quietly in the system tray."))
+                                "Starts quietly in the system tray.", icon="ph.power"))
+        l3.addStretch(1)                  # beside a taller card, keep the rows together at the top
         self.c3 = c3
+
+        # Settings: one panel with tabs (the kit's Tabs: a segmented control over fading pages)
+        panel = card()
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(16, 16, 16, 18)
+        pl.setSpacing(16)
+        self.tabs_seg = SegmentedControl(["Audio", "Screen", "General"], 0)
+        self.tabs_seg.setAccessibleName("Settings")
+        self.pages = FadeStack()
+        for page in (c2, c4, c3):
+            self.pages.add(page)
+        self.tabs_seg.changed.connect(self.pages.set_index)
+        pl.addWidget(self.tabs_seg)
+        pl.addWidget(self.pages)
+        pl.addStretch(1)
+        self.panel = panel
         self._arrange(False)
 
-        # Status + firewall banner
-        st = QHBoxLayout()
-        st.setSpacing(8)
-        self.status_icon = QLabel()
-        st.addWidget(self.status_icon, 0, Qt.AlignmentFlag.AlignTop)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
-        self.status.setProperty("role", "secondary")
-        st.addWidget(self.status, 1)
-        root.addLayout(st)
         self._set_status("Looking for speakers on your network…", "ph.magnifying-glass")
-
-        self.banner = card()
-        self.banner.setObjectName("Banner")
-        bl = QHBoxLayout(self.banner)
-        bl.setContentsMargins(14, 12, 12, 12)
-        bl.setSpacing(10)
-        warn = QLabel()
-        warn.setPixmap(icon("ph.shield-warning", theme.WARN).pixmap(18, 18))
-        bl.addWidget(warn, 0, Qt.AlignmentFlag.AlignTop)
-        bt = QLabel("The speaker isn't answering. Windows Firewall may be blocking this app.")
-        bt.setWordWrap(True)
-        bl.addWidget(bt, 1)
-        fw = QPushButton("Allow")
-        fw.clicked.connect(self._fix_firewall)
-        bl.addWidget(fw)
-        self.banner.hide()
-        root.addWidget(self.banner)
 
         # Footer (pinned to the bottom when the window is taller than the content)
         root.addStretch(1)
@@ -490,21 +500,22 @@ class MainWindow(QWidget):
         if wide == self.wide:
             return
         self.wide = wide
-        for c in (self.c1, self.c2, self.c3, self.c4):
+        for c in (self.c1, self.insights, self.panel):
             self.cards.removeWidget(c)
+        top = Qt.AlignmentFlag.AlignTop
         if wide:
-            self.cards.addWidget(self.c1, 0, 0)
-            self.cards.addWidget(self.c2, 0, 1)
-            self.cards.addWidget(self.c4, 1, 0)
-            self.cards.addWidget(self.c3, 1, 1)
+            self.cards.addWidget(self.c1, 0, 0, top)
+            self.cards.addWidget(self.insights, 1, 0, top)
+            self.cards.addWidget(self.panel, 0, 1, 3, 1, top)
             self.cards.setColumnStretch(0, 1)
             self.cards.setColumnStretch(1, 1)
+            self.cards.setRowStretch(2, 1)
         else:
             self.cards.addWidget(self.c1, 0, 0)
-            self.cards.addWidget(self.c2, 1, 0)
-            self.cards.addWidget(self.c4, 2, 0)
-            self.cards.addWidget(self.c3, 3, 0)
+            self.cards.addWidget(self.insights, 1, 0)
+            self.cards.addWidget(self.panel, 2, 0)
             self.cards.setColumnStretch(1, 0)
+            self.cards.setRowStretch(2, 0)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         self._arrange(self.width() >= self.WIDE_AT)
@@ -530,7 +541,7 @@ class MainWindow(QWidget):
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
-    def _combo(cls=QComboBox) -> QComboBox:
+    def _combo(cls=Combo) -> QComboBox:
         """Combo box with a stable width: long device names are elided, not stretched."""
         box = cls()
         box.setIconSize(QSize(16, 16))
@@ -540,13 +551,23 @@ class MainWindow(QWidget):
         return box
 
     def _set_status(self, text: str, icon_name: str = "ph.info", error: bool = False) -> None:
+        changed = text != self.status.text()
         self.status_is_error = error
         self.status.setText(text)
-        self.status.setProperty("role", "error" if error else "secondary")
+        self.status.setProperty("role", "error" if error else "activity")
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
-        color = theme.ERROR if error else (theme.ACCENT if self.state == "casting" else theme.TEXT_3)
-        self.status_icon.setPixmap(icon(icon_name, color).pixmap(16, 16))
+        color = theme.ERROR if error else (theme.ACCENT if self.state == "casting" else theme.TEXT_2)
+        self.status_icon.setPixmap(icon(icon_name, color).pixmap(18, 18))
+        self._sync_headline()
+        if changed and self.isVisible():
+            motion.fade_in(self.status, start=0.4)
+
+    def _sync_headline(self) -> None:
+        """While no speaker has answered, the Empty panel already says so: keep the headline for real news."""
+        show = bool(self.speakers) or self.status_is_error or self.state != "idle"
+        self.activity.title.setVisible(show)
+        self.activity.detail.setVisible(show)
 
     def _sync_screen_source(self) -> None:
         """Show the chosen display or window on the field; a window that has closed falls back to the main display."""
@@ -608,15 +629,19 @@ class MainWindow(QWidget):
         keep = self.selected_uuid
         self.speakers = self.engine.speakers()
         self.speaker_box.clear()
+        self.speaker_row.setVisible(bool(self.speakers))     # no list yet: the Empty card with its spinner shows
+        self.empty.setVisible(not self.speakers)
+        self._sync_headline()
         if not self.speakers:
-            self.speaker_box.addItem(icon("ph.magnifying-glass"), "Searching for speakers…")
             if self.state == "idle" and not self.status_is_error:
                 self._set_status("Looking for speakers. The PC and the speaker must be on the same network.",
                                  "ph.magnifying-glass")
             self._apply_state()
             return
-        for s in self.speakers:
-            self.speaker_box.addItem(icon("ph.speaker-simple-high" if s.is_group else "ph.speaker-high"), s.label)
+        for i, s in enumerate(self.speakers):
+            self.speaker_box.addItem(s.label)
+            self.speaker_box.setItemData(i, "Speaker group" if s.is_group else "Cast speaker", SpeakerSelect.SUB_ROLE)
+            self.speaker_box.setItemData(i, bool(s.is_group), SpeakerSelect.GROUP_ROLE)
         idx = next((i for i, s in enumerate(self.speakers) if s.uuid == keep), None)
         if idx is None:
             idx = next((i for i, s in enumerate(self.speakers) if s.name == self.settings["speaker_name"]), 0)
@@ -652,9 +677,51 @@ class MainWindow(QWidget):
         self.bars.set_active(live)
         self.slider.setEnabled(live)
         self.vol_value.setText(f"{self.volume}%" if live else "—")
-        self.pill.set_state(self.state)
+        self.activity.set_state(self.state)
+        if live != self.insights_fold.widget.isVisible() or live != self._stats.isActive():
+            if live:
+                self.insights.clear()
+                self._lost_total = None
+                self._stats.start()
+            else:
+                self._stats.stop()
+            self.insights_fold.set_open(live, animate=self.isVisible())
+        if live and self.cast_started is None:                 # the time cast runs while it is live
+            self.cast_started = time.monotonic()
+            self._elapsed.start()
+        elif not live:
+            self.cast_started = None
+            self._elapsed.stop()
+        self._tick_elapsed()
+        self._refresh_detail()
         if hasattr(self, "tray"):
             self.tray.refresh()
+
+    def _sample_stats(self) -> None:
+        """Once a second while casting: feed the Insights charts from the engine's counters."""
+        st = self.engine.stats() or {}
+        total = int(st.get("dropped", 0)) + int(st.get("retransmits", 0))
+        lost = 0 if self._lost_total is None else max(0, total - self._lost_total)
+        self._lost_total = total
+        rtt = st.get("rtt_ms")
+        peak = max(list(self.engine.levels)[-100:], default=0.0)
+        self.insights.feed(rtt if rtt else None, unit_level(peak), lost)
+
+    def _tick_elapsed(self) -> None:
+        if self.cast_started is None:
+            self.activity.set_value(None)
+            return
+        secs = int(time.monotonic() - self.cast_started)
+        h, rem = divmod(secs, 3600)
+        self.activity.set_value(f"{h}:{rem // 60:02d}:{rem % 60:02d}" if h else f"{rem // 60}:{rem % 60:02d}")
+
+    def _refresh_detail(self) -> None:
+        name = self.speaker_name
+        title, sub, _pic = self.quality_box.items[self.quality_box.currentIndex()]
+        quality = f"{title} · {sub}"
+        self.activity.set_detail(f"{name} · {quality}" if name and quality else name or "No speaker selected")
+        self.activity.set_tint(name)
+        self.insights.tint(cover_colors(name)[0])
 
     # ---------------------------------------------------------------- actions
     def _toggle(self) -> None:
@@ -668,14 +735,20 @@ class MainWindow(QWidget):
         sp = self.selected_speaker()
         if sp is None:
             return
-        self.banner.hide()
+        self._show_banner(False)
         i = self.source_box.currentIndex()
         self.engine.start(sp.uuid, self.sources[i] if 0 <= i < len(self.sources) else "",
                           self.bitrate_keys[self.quality_box.currentIndex()],
                           self.delay_keys[self.delay_seg.index], self.silence_switch.isChecked(),
                           screen=self._screen_options())
 
+    def _show_banner(self, on: bool) -> None:
+        if on != self.banner_open:
+            self.banner_open = on
+            self.banner_fold.set_open(on, animate=self.isVisible())
+
     def _refresh(self) -> None:
+        self.refresh_btn.spin()
         self._set_status("Searching for speakers…", "ph.magnifying-glass")
         self._load_sources()
         self.engine.refresh_speakers()
@@ -715,12 +788,14 @@ class MainWindow(QWidget):
         for box in (self.source_box, self.quality_box, self.screen_height_box, self.fit_box, self.margin_box,
                     self.fps_box, self.video_bitrate_box, self.codec_box):
             box.currentIndexChanged.connect(lambda _i: self._queue_apply())
+        self.quality_box.currentIndexChanged.connect(lambda _i: self._refresh_detail())
         for switch in (self.screen_switch, self.adapt_switch, self.limits_switch):
             switch.toggled.connect(lambda _on: self._queue_apply())
         self.delay_seg.changed.connect(lambda _i: self._queue_apply())
 
     def _queue_apply(self) -> None:
         if self.state == "casting":
+            self.activity.show_apply("saving")                  # Save State: applying ...
             self._apply_timer.start()
 
     def _apply_live(self) -> None:
@@ -731,11 +806,12 @@ class MainWindow(QWidget):
                            bitrate=self.bitrate_keys[self.quality_box.currentIndex()],
                            delay_ms=self.delay_keys[self.delay_seg.index],
                            screen=self._screen_options())
+        self.activity.show_apply("saved")                       # ... applied
 
     def _toggle_advanced(self) -> None:
-        show = not self.advanced.isVisible()
-        self.advanced.setVisible(show)
-        self.advanced_btn.setText("Advanced  ▴" if show else "Advanced  ▾")
+        self.advanced_open = not self.advanced_open
+        self.advanced_fold.set_open(self.advanced_open)
+        self.advanced_btn.set_open(self.advanced_open)
 
     def _on_screen_toggle(self, on: bool) -> None:
         self.settings.update(mirror_screen=on)
@@ -759,7 +835,7 @@ class MainWindow(QWidget):
 
     def _fix_firewall(self) -> None:
         if allow_through_firewall():
-            self.banner.hide()
+            self._show_banner(False)
             self._set_status("Firewall rule added. Start casting again.", "ph.shield-check")
         else:
             self._set_status("The firewall change was cancelled.", "ph.info")
@@ -855,7 +931,7 @@ class MainWindow(QWidget):
             self._set_status(data["message"], "ph.broadcast" if self.state == "casting" else "ph.info")
         elif kind == "error":
             self._set_status(data["message"], "ph.warning-circle", error=True)
-            self.pill.set_state("error")
+            self.activity.set_state("error")
             if not self.isVisible():
                 self.tray.notify(data["message"])
         elif kind == "volume":
@@ -868,7 +944,7 @@ class MainWindow(QWidget):
                 if self.state == "casting":
                     self.vol_value.setText(f"{pct}%")
         elif kind == "firewall":
-            self.banner.setVisible(bool(data.get("show")))
+            self._show_banner(bool(data.get("show")))
 
 
 def promote_tray_icon() -> None:
