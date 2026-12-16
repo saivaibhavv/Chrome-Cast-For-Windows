@@ -71,7 +71,7 @@
       "name": "How much delay is there? Can I watch videos?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. For video, choose 0.1 s; a small offset may remain."
+        "text": "About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync and the delay is at least 0.4 s."
       }
     },
     {
@@ -111,7 +111,7 @@
       "name": "How do updates work?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The installer and portable versions check GitHub for a new version, verify the download against the release's SHA-256 checksum and install it while the app is idle or as you close it. You can turn this off. MSI copies tell you and open the download page."
+        "text": "The installer and portable versions check GitHub for a new version, verify the download against the release's SHA-256 checksum and install it while the app is idle or as you close it. You can turn this off. MSI copies tell you about a new version, and Open download page takes you to it."
       }
     },
     {
@@ -221,9 +221,9 @@
         <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#power"/></svg></div><h3>Starts with Windows</h3><p>Opens quietly at sign-in and can reconnect to your speaker by itself.</p></article>
         <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#arrows-clockwise"/></svg></div><h3>Recovers on its own</h3><p>Rides out Wi-Fi drops, follows device changes, and yields when someone else casts.</p></article>
         <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#sliders-horizontal"/></svg></div><h3>Tuned to your network</h3><p>Opus quality from 32 to 320 kbps and a 0.1, 0.2 or 0.4 s buffer.</p></article>
-        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg></div><h3>Updates itself</h3><p>Finds new versions, checks each download's SHA-256 and installs while it isn't casting.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg></div><h3>Updates itself</h3><p>The installer and portable builds check each download's SHA-256 and install it while not casting. MSI copies tell you.</p></article>
         <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#cpu"/></svg></div><h3>Native on ARM</h3><p>Separate x64 and ARM64 builds, so Snapdragon PCs don't run it under emulation.</p></article>
-        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted. The only outside call is the update check, which you can turn off.</p></article>
+        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted. It goes online only to check GitHub for updates and download them, and you can turn automatic checks off.</p></article>
       </div>
     </div>
   </section>
@@ -342,7 +342,7 @@
       <div class="section-head reveal">
         <span class="badge">Download</span>
         <h2>Get Chromecast Audio.</h2>
-        <p>The build for your PC is selected. Unsure? Settings &rsaquo; System &rsaquo; About &rsaquo; System type.</p>
+        <p><span data-picked hidden>The build for your PC is selected. </span>Unsure? Settings &rsaquo; System &rsaquo; About &rsaquo; System type.</p>
       </div>
       <div class="dl-grid">
         <div class="card dl reveal" data-arch="x64">
@@ -384,12 +384,12 @@
       <div class="faq">
         <details class="acc reveal"><summary>How do I cast my whole PC's sound to a Google Home or Nest speaker?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Install the app, choose your speaker and select <strong>Start casting</strong>. Everything your PC plays now comes out of that speaker.</div></div></details>
         <details class="acc reveal"><summary>Does it work with Spotify, games and video players?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes. It casts the output of Windows itself, so any app that makes sound works, with no casting support needed in the app.</div></div></details>
-        <details class="acc reveal"><summary>How much delay is there? Can I watch videos?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. For video, choose 0.1 s; a small offset may remain.</div></div></details>
+        <details class="acc reveal"><summary>How much delay is there? Can I watch videos?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync and the delay is at least 0.4 s.</div></div></details>
         <details class="acc reveal"><summary>Can I show my PC's screen on a TV?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on <strong>Show my screen</strong> to mirror your main screen or one window, with the sound in sync. Speakers just get the sound.</div></div></details>
         <details class="acc reveal"><summary>Which devices are supported?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Google Cast devices that accept Chrome tab casting: Google Home and Nest speakers and displays, Chromecast, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too.</div></div></details>
         <details class="acc reveal"><summary>Does it work on Windows on ARM?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs.</div></div></details>
         <details class="acc reveal"><summary>Do I need Chrome or a Google account?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>No. The app talks to the speaker directly over your local network.</div></div></details>
-        <details class="acc reveal"><summary>How do updates work?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>The installer and portable versions check GitHub for a new version, verify the download against the release's SHA-256 checksum and install it while the app is idle or as you close it. You can turn this off. MSI copies tell you and open the download page.</div></div></details>
+        <details class="acc reveal"><summary>How do updates work?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>The installer and portable versions check GitHub for a new version, verify the download against the release's SHA-256 checksum and install it while the app is idle or as you close it. You can turn this off. MSI copies tell you about a new version, and Open download page takes you to it.</div></div></details>
         <details class="acc reveal"><summary>Nothing plays. What should I check?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Make sure the PC and speaker are on the same network (guest Wi-Fi usually isolates devices), and allow the app in Windows Firewall. The app offers an <strong>Allow</strong> button when it detects this problem.</div></div></details>
       </div>
     </div>

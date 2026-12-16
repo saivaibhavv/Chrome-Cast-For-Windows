@@ -16,10 +16,17 @@
   window.addEventListener("scroll", onScroll, { passive: true });
 
   const menu = $(".menu-btn");
+  const links = $(".nav-links");
+  const narrow = matchMedia("(max-width: 860px)");
+  // a closed phone menu leaves the tab order at once, while it is still fading out
+  const syncMenu = () => { links.inert = narrow.matches && !nav.classList.contains("open"); };
   const setMenu = (open) => {
     nav.classList.toggle("open", open);
     menu.setAttribute("aria-expanded", String(open));
+    syncMenu();
   };
+  narrow.addEventListener("change", syncMenu);
+  syncMenu();
   menu.addEventListener("click", () => setMenu(!nav.classList.contains("open")));
   $$(".nav-links a").forEach((a) => a.addEventListener("click", () => setMenu(false)));
   document.addEventListener("keydown", (e) => {
@@ -52,7 +59,12 @@
     const body = $(".acc-body", d);
     let anim = null;
     summary.addEventListener("click", (e) => {
-      if (reduced() || !body.animate) return;               // the browser's own instant toggle
+      if (reduced() || !body.animate) {                     // the browser's own instant toggle
+        anim?.cancel();                                     // settle anything still moving first
+        anim = null;
+        if (d.classList.contains("closing")) { d.classList.remove("closing"); d.open = false; }
+        return;
+      }
       e.preventDefault();
       const opening = !d.open || d.classList.contains("closing");
       const from = d.open ? body.getBoundingClientRect().height : 0;
@@ -245,7 +257,12 @@
   }, 1000);
 
   // ---------- Highlight the right download for this PC (Chromium exposes the CPU architecture) ----------
-  const pick = (arch) => $(`.dl[data-arch="${arch}"]`)?.classList.add("recommended");
+  const pick = (arch) => {
+    const card = $(`.dl[data-arch="${arch}"]`);
+    if (!card) return;
+    card.classList.add("recommended");
+    $("[data-picked]").hidden = false;
+  };
   if (navigator.userAgentData?.getHighEntropyValues) {
     navigator.userAgentData.getHighEntropyValues(["architecture", "bitness"])
       .then((v) => pick(v.architecture === "arm" ? "arm64" : "x64"))
