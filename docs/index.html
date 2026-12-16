@@ -4,15 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chromecast Audio for Windows | Cast all PC audio to Google Cast speakers</title>
-<meta name="description" content="Free, open-source Windows app that casts everything your PC plays, from any app, to Chromecast, Google Home and Nest speakers with about 0.2 s delay. Native x64 and ARM64.">
+<meta name="description" content="Free, open-source Windows app that casts everything your PC plays to Chromecast, Google Home and Nest speakers with about 0.2 s delay, and shows your screen on a TV.">
 <meta name="keywords" content="cast PC audio to Chromecast, Windows system audio to Google Home, Nest speaker for PC, Chromecast audio Windows 11, stream desktop audio to Google Cast, Spotify desktop to Chromecast, Windows on ARM">
 <meta name="author" content="Vaibhav Dewangan, PiCode Development">
 <link rel="canonical" href="https://saivaibhavv.github.io/Chrome-Cast-For-Windows/">
 <link rel="icon" href="icon.png">
-<meta name="theme-color" content="#0b0c0f" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <link rel="preload" href="assets/fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/site.css?v=1.5.0-2">
+<script>
+  document.documentElement.classList.add("js");
+  { const m = new URLSearchParams(location.search).get("motion"); if (m === "on" || m === "off") document.documentElement.classList.add("motion-" + m); }
+</script>
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Chromecast Audio for Windows">
@@ -46,16 +50,78 @@
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "mainEntity": [
-    { "@type": "Question", "name": "How do I cast my whole Windows PC's sound to a Google Home or Nest speaker?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Install Chromecast Audio for Windows, choose your speaker and select Start casting. Everything your PC plays then comes out of the speaker." } },
-    { "@type": "Question", "name": "Can I play the Spotify desktop app on a Chromecast from Windows?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. The app casts the output of Windows itself, so Spotify, games, video players and every other app work." } },
-    { "@type": "Question", "name": "How much delay is there?",
-      "acceptedAnswer": { "@type": "Answer", "text": "About 0.1 to 0.4 seconds depending on the Delay setting. It uses native Google Cast audio mirroring, the same method as Chrome's Cast tab." } },
-    { "@type": "Question", "name": "Does it work on Windows on ARM?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs." } },
-    { "@type": "Question", "name": "Do I need Chrome or a Google account?",
-      "acceptedAnswer": { "@type": "Answer", "text": "No. The app talks to the speaker directly on your local network." } }
+    {
+      "@type": "Question",
+      "name": "How do I cast my whole PC's sound to a Google Home or Nest speaker?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Install the app, choose your speaker and select Start casting. Everything your PC plays now comes out of that speaker."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it work with Spotify, games and video players?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. It casts the output of Windows itself, so any app that makes sound works, with no casting support needed in the app."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How much delay is there? Can I watch videos?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync and the delay is at least 0.4 s."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I show my PC's screen on a TV?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on Show my screen to mirror your main screen or one window, with the sound in sync. Speakers just get the sound."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which devices are supported?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Google Cast devices that accept Chrome tab casting: Google Home and Nest speakers and displays, Chromecast, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it work on Windows on ARM?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need Chrome or a Google account?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. The app talks to the speaker directly over your local network."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do updates work?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The installer and portable versions check GitHub for a new version, verify the download against the release's SHA-256 checksum and install it while the app is idle or as you close it. You can turn this off. MSI copies tell you about a new version, and Open download page takes you to it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Nothing plays. What should I check?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Make sure the PC and speaker are on the same network (guest Wi-Fi usually isolates devices), and allow the app in Windows Firewall. The app offers an Allow button when it detects this problem."
+      }
+    }
   ]
 }
 </script>
@@ -65,92 +131,183 @@
 
 <header class="nav">
   <div class="container nav-inner">
-    <a class="brand" href="#" aria-label="Chromecast Audio home"><img src="icon.png" alt="" width="30" height="30">Chromecast Audio</a>
-    <nav class="nav-links" aria-label="Primary">
+    <a class="brand" href="#" aria-label="Chromecast Audio home"><img src="icon.png" alt="" width="28" height="28">Chromecast Audio</a>
+    <button type="button" class="btn btn-secondary menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#list"/></svg></button>
+    <nav class="nav-links" id="nav-links" aria-label="Primary">
       <a href="#features">Features</a>
+      <a href="#settings">Settings</a>
       <a href="#how">How it works</a>
-      <a href="#compare">Compare</a>
+      <a href="#download">Download</a>
       <a href="#faq">FAQ</a>
       <a href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows">GitHub</a>
     </nav>
-    <div class="nav-cta"><a class="btn btn-primary btn-sm" href="#download"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Download</a></div>
-    <button class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i"><use href="assets/icons.svg#list"/></svg></button>
+    <div class="nav-cta"><a class="btn btn-primary btn-sm" href="#download"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg>Download</a></div>
   </div>
 </header>
 
 <main id="main">
   <section class="hero">
     <div class="container hero-grid">
-      <div>
-        <span class="eyebrow reveal"><span class="dot"><span class="eq" aria-hidden="true"><span></span><span></span><span></span><span></span></span></span>Native Google Cast audio mirroring</span>
-        <h1 class="reveal d1">Your whole PC, on <span class="accent">every speaker.</span></h1>
-        <p class="lead reveal d2">Chromecast Audio sends everything Windows plays (Spotify, games, browsers, calls, system sounds) to your Chromecast, Google Home or Nest speaker, about two tenths of a second behind your PC.</p>
-        <div class="hero-actions reveal d3">
-          <a class="btn btn-primary" href="#download"><svg class="i"><use href="assets/icons.svg#windows-logo"/></svg>Download for Windows</a>
-          <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows"><svg class="i"><use href="assets/icons.svg#github-logo"/></svg>View source</a>
+      <div class="hero-copy">
+        <a class="pill" href="#features"><span class="badge badge-ok">New</span>The app now updates itself<svg class="i" aria-hidden="true"><use href="assets/icons.svg#arrow-right"/></svg></a>
+        <h1>Your whole PC, <span>on every speaker.</span></h1>
+        <p class="lead">Chromecast Audio sends everything Windows plays (Spotify, games, browsers, calls, system sounds) to your Chromecast, Google Home or Nest speaker, about two tenths of a second behind your PC.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-xl" href="#download"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#windows-logo"/></svg>Download for Windows</a>
+          <a class="btn btn-secondary btn-xl" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#github-logo"/></svg>View source</a>
         </div>
-        <div class="hero-meta reveal d3">
-          <span><svg class="i"><use href="assets/icons.svg#check"/></svg>Free and open source</span>
-          <span><svg class="i"><use href="assets/icons.svg#check"/></svg>Windows 10 and 11</span>
-          <span><svg class="i"><use href="assets/icons.svg#check"/></svg>x64 and ARM64</span>
+        <div class="hero-meta">
+          <span><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>Free and open source</span>
+          <span><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>Windows 10 and 11</span>
+          <span><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>x64 and ARM64</span>
         </div>
       </div>
-      <div class="visual reveal d2" aria-hidden="true">
-        <span class="ring"></span><span class="ring"></span><span class="ring"></span>
-        <div class="window">
-          <img class="dark" src="assets/app-dark.png" alt="" width="520" height="772">
-          <img class="light" src="assets/app-light.png" alt="" width="520" height="772" loading="lazy">
+
+      <div class="demo" data-state="live" role="group" aria-label="Interactive preview of the app">
+        <div class="card player">
+          <div class="player-top">
+            <span class="badge badge-ok" id="demo-badge" role="status"><span class="dot"></span>Live</span>
+            <small>Interactive preview</small>
+          </div>
+          <div class="speaker">
+            <span class="cover"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#speaker-high"/></svg></span>
+            <span><b>Living Room speaker</b><small>Cast speaker</small></span>
+          </div>
+          <div class="now">
+            <div><strong id="demo-title">Casting to Living Room speaker</strong><small id="demo-sub">Living Room speaker · High · 192 kbps</small></div>
+            <time id="demo-timer">12:34</time>
+          </div>
+          <div class="wave" aria-hidden="true"></div>
+          <div class="controls">
+            <button type="button" class="btn btn-destructive" id="demo-toggle"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>Stop casting</button>
+            <label class="vol"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#speaker-simple-high"/></svg><span class="sr-only">Speaker volume</span><input type="range" id="demo-volume" min="0" max="100" value="62"><output id="demo-volume-out">62%</output></label>
+          </div>
         </div>
+        <div class="tiles-fold">
+          <div>
+            <div class="tiles">
+              <div class="card tile-chart" style="--c:#0ea5e9"><header><span>Latency</span><span class="badge badge-ok">Good</span></header><b>38 ms</b><div class="chart" data-kind="latency" aria-hidden="true"><svg viewBox="0 0 100 56" preserveAspectRatio="none"><defs><linearGradient id="g-latency" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0ea5e9" stop-opacity=".35"/><stop offset="1" stop-color="#0ea5e9" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#g-latency)"/><path class="line" fill="none" stroke="#0ea5e9" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><span class="cross"></span><span class="end"></span></div></div>
+              <div class="card tile-chart" style="--c:#f97316"><header><span>Level</span></header><b>−21 dB</b><div class="chart" data-kind="level" aria-hidden="true"><svg viewBox="0 0 100 56" preserveAspectRatio="none"><defs><linearGradient id="g-level" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f97316" stop-opacity=".35"/><stop offset="1" stop-color="#f97316" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#g-level)"/><path class="line" fill="none" stroke="#f97316" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><span class="cross"></span><span class="end"></span></div></div>
+              <div class="card tile-chart" style="--c:#10b981"><header><span>Stability</span></header><b>Steady</b><div class="chart" data-kind="loss" aria-hidden="true"><svg viewBox="0 0 100 56" preserveAspectRatio="none"><path class="bars" fill="none" stroke="#10b981" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><span class="cross"></span></div></div>
+            </div>
+          </div>
+        </div>
+        <p class="demo-note">A preview with sample data. Nothing is cast from this page.</p>
       </div>
     </div>
   </section>
 
   <div class="container">
-    <div class="stats reveal">
+    <div class="card stats reveal">
       <div class="stat"><b>~0.2 s</b><span>speaker delay</span></div>
-      <div class="stat"><b>256 kbps</b><span>Opus, transparent audio</span></div>
+      <div class="stat"><b>320 kbps</b><span>Opus, at most</span></div>
       <div class="stat"><b>x64 + ARM64</b><span>native builds</span></div>
       <div class="stat"><b>0</b><span>accounts or tracking</span></div>
     </div>
   </div>
 
-  <section id="features">
+  <section class="band" id="features">
     <div class="container">
       <div class="section-head reveal">
-        <span class="kicker">Features</span>
+        <span class="badge">Features</span>
         <h2>Everything you hear, wherever you want it.</h2>
         <p>Built on the same protocol Chrome uses for "Cast tab", but for the whole of Windows, and it stays out of your way in the tray.</p>
       </div>
       <div class="bento">
-        <article class="tile wide reveal"><div class="ico"><svg class="i"><use href="assets/icons.svg#speaker-high"/></svg></div><h3>All system audio</h3><p>Captures the Windows output mix, so every app, game and notification is included. No per-app setup.</p></article>
-        <article class="tile wide reveal d1"><div class="ico"><svg class="i"><use href="assets/icons.svg#lightning"/></svg></div><h3>Low latency</h3><p>Opus over encrypted Cast RTP, the native mirroring path. About 0.1–0.4 s, not the 5–10 s of HTTP streaming tools.</p></article>
-        <article class="tile reveal"><div class="ico"><svg class="i"><use href="assets/icons.svg#app-window"/></svg></div><h3>Lives in the tray</h3><p>Start, stop, switch speakers and set the volume from the taskbar.</p></article>
-        <article class="tile reveal d1"><div class="ico"><svg class="i"><use href="assets/icons.svg#power"/></svg></div><h3>Starts with Windows</h3><p>Opens quietly at sign-in and can reconnect to your speaker by itself.</p></article>
-        <article class="tile reveal d2"><div class="ico"><svg class="i"><use href="assets/icons.svg#arrows-clockwise"/></svg></div><h3>Recovers on its own</h3><p>Rides out Wi-Fi drops, follows device changes, and yields when someone else casts.</p></article>
-        <article class="tile reveal"><div class="ico"><svg class="i"><use href="assets/icons.svg#sliders-horizontal"/></svg></div><h3>Tuned to your network</h3><p>Choose Opus quality from 64 to 256 kbps and a 0.1, 0.2 or 0.4 s buffer.</p></article>
-        <article class="tile reveal d1"><div class="ico"><svg class="i"><use href="assets/icons.svg#cpu"/></svg></div><h3>Native on ARM</h3><p>Separate x64 and ARM64 builds, so Snapdragon PCs don't run it under emulation.</p></article>
-        <article class="tile reveal d2"><div class="ico"><svg class="i"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted.</p></article>
+        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#speaker-high"/></svg></div><h3>All system audio</h3><p>Captures the Windows output mix, so every app, game and notification is included. No per-app setup.</p></article>
+        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#monitor"/></svg></div><h3>Show my screen</h3><p>Mirror your main screen or just one window on a TV or set-top box, up to 4K, with the sound in sync.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lightning"/></svg></div><h3>Low latency</h3><p>Opus over encrypted Cast RTP, the native mirroring path. About 0.1–0.4 s, not the 5–10 s of HTTP streaming tools.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#app-window"/></svg></div><h3>Lives in the tray</h3><p>Start, stop, switch speakers and set the volume from the taskbar.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#power"/></svg></div><h3>Starts with Windows</h3><p>Opens quietly at sign-in and can reconnect to your speaker by itself.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#arrows-clockwise"/></svg></div><h3>Recovers on its own</h3><p>Rides out Wi-Fi drops, follows device changes, and yields when someone else casts.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#sliders-horizontal"/></svg></div><h3>Tuned to your network</h3><p>Opus quality from 32 to 320 kbps and a 0.1, 0.2 or 0.4 s buffer.</p></article>
+        <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg></div><h3>Updates itself</h3><p>The installer and portable builds check each download's SHA-256 and install it while not casting. MSI copies tell you.</p></article>
+        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#cpu"/></svg></div><h3>Native on ARM</h3><p>Separate x64 and ARM64 builds, so Snapdragon PCs don't run it under emulation.</p></article>
+        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted. It goes online only to check GitHub for updates and download them, and you can turn automatic checks off.</p></article>
       </div>
     </div>
   </section>
 
-  <section id="how">
+  <section class="band" id="settings">
     <div class="container">
       <div class="section-head reveal">
-        <span class="kicker">How it works</span>
+        <span class="badge">Settings</span>
+        <h2>One panel. No forms to fill in.</h2>
+        <p>Audio, screen and startup sit behind three tabs, and most changes apply while you're casting. Try it.</p>
+      </div>
+      <div class="showcase">
+        <div class="card panel reveal">
+          <div class="tabs" role="tablist" aria-label="Settings">
+            <span class="indicator" aria-hidden="true"></span>
+            <button type="button" role="tab" id="tab-audio" aria-controls="panel-audio" aria-selected="true">Audio</button>
+            <button type="button" role="tab" id="tab-screen" aria-controls="panel-screen" aria-selected="false" tabindex="-1">Screen</button>
+            <button type="button" role="tab" id="tab-general" aria-controls="panel-general" aria-selected="false" tabindex="-1">General</button>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-audio" aria-labelledby="tab-audio">
+            <p class="hint">What plays, and how it sounds.</p>
+            <div class="field">
+              <label class="label" for="quality">Quality</label>
+              <div class="readout" aria-hidden="true"><span id="quality-name">High</span><span id="quality-rate">192 kbps</span></div>
+              <div class="stops"><input type="range" id="quality" min="0" max="5" step="1" value="3"><span class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+              <div class="ends"><span>Weak Wi-Fi</span><span>Best sound</span></div>
+            </div>
+            <fieldset><legend>Delay</legend><div class="choices"><label class="choice"><input type="radio" name="delay"><span><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lightning"/></svg><b>Instant</b><small>0.1 s</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label><label class="choice"><input type="radio" name="delay" checked><span><svg class="i" aria-hidden="true"><use href="assets/icons.svg#timer"/></svg><b>Balanced</b><small>0.2 s</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label><label class="choice"><input type="radio" name="delay"><span><svg class="i" aria-hidden="true"><use href="assets/icons.svg#shield-check"/></svg><b>Steady</b><small>0.4 s</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label></div></fieldset>
+            <p class="hint field">The speaker's buffer. Longer is steadier on weak Wi-Fi.</p>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-screen" aria-labelledby="tab-screen" hidden>
+            <p class="hint">Show this PC's screen on a TV or set-top box.</p>
+            <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#monitor"/></svg></span><span class="text"><b>Show my screen</b><small>Puts your PC's screen on a TV or set-top box, with the sound. Not for speakers.</small></span><span class="switch"><input type="checkbox" role="switch"><span></span></span></label>
+            <fieldset><legend>Resolution</legend><div class="chips"><label class="chip"><input type="radio" name="res" checked><span>Auto</span></label><label class="chip"><input type="radio" name="res"><span>480p</span></label><label class="chip"><input type="radio" name="res"><span>720p</span></label><label class="chip"><input type="radio" name="res"><span>1080p</span></label><label class="chip"><input type="radio" name="res"><span>1440p</span></label><label class="chip"><input type="radio" name="res"><span>4K</span></label></div></fieldset>
+            <fieldset><legend>Fit</legend><div class="choices"><label class="choice"><input type="radio" name="fit" checked><span><b>Fit</b><small>All visible</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label><label class="choice"><input type="radio" name="fit"><span><b>Fill</b><small>Crops edges</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label><label class="choice"><input type="radio" name="fit"><span><b>Stretch</b><small>Distorts</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label></div></fieldset>
+            <fieldset><legend>Edge margin</legend><div class="chips"><label class="chip"><input type="radio" name="margin" checked><span>Off</span></label><label class="chip"><input type="radio" name="margin"><span>2%</span></label><label class="chip"><input type="radio" name="margin"><span>3%</span></label><label class="chip"><input type="radio" name="margin"><span>4%</span></label><label class="chip"><input type="radio" name="margin"><span>5%</span></label><label class="chip"><input type="radio" name="margin"><span>6%</span></label><label class="chip"><input type="radio" name="margin"><span>8%</span></label><label class="chip"><input type="radio" name="margin"><span>10%</span></label></div></fieldset>
+            <div class="field"><label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#wifi-high"/></svg></span><span class="text"><b>Adapt to my network</b><small>Lowers the picture quality if Wi-Fi struggles and restores it when it's steady.</small></span><span class="switch"><input type="checkbox" role="switch" checked><span></span></span></label></div>
+            <details class="acc"><summary>Advanced<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>
+              <fieldset><legend>Frame rate</legend><div class="chips"><label class="chip"><input type="radio" name="fps" checked><span>Auto</span></label><label class="chip"><input type="radio" name="fps"><span>15 fps</span></label><label class="chip"><input type="radio" name="fps"><span>24 fps</span></label><label class="chip"><input type="radio" name="fps"><span>30 fps</span></label><label class="chip"><input type="radio" name="fps"><span>60 fps</span></label></div></fieldset>
+              <fieldset><legend>Video codec</legend><div class="chips"><label class="chip"><input type="radio" name="codec" checked><span>Auto</span></label><label class="chip"><input type="radio" name="codec"><span>VP8</span></label><label class="chip"><input type="radio" name="codec"><span>H.264</span></label></div></fieldset>
+            </div></div></details>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden>
+            <p class="hint">How the app starts and behaves.</p>
+            <div class="field">
+              <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#speaker-simple-high"/></svg></span><span class="text"><b>Mute this PC while casting</b><small>Avoids hearing the sound twice.</small></span><span class="switch"><input type="checkbox" role="switch" checked><span></span></span></label>
+              <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lightning"/></svg></span><span class="text"><b>Cast when the app opens</b><small>Reconnects to the last speaker automatically.</small></span><span class="switch"><input type="checkbox" role="switch"><span></span></span></label>
+              <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#power"/></svg></span><span class="text"><b>Open when Windows starts</b><small>Starts quietly in the system tray.</small></span><span class="switch"><input type="checkbox" role="switch"><span></span></span></label>
+              <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#arrows-clockwise"/></svg></span><span class="text"><b>Keep up to date</b><small>Finds new versions and installs them for you.</small></span><span class="switch"><input type="checkbox" role="switch" checked><span></span></span></label>
+            </div>
+          </div>
+        </div>
+
+        <figure class="reveal">
+          <div class="shot">
+            <picture>
+              <source media="(prefers-color-scheme: light)" srcset="assets/app-light.png">
+              <img src="assets/app-dark.png" alt="The Chromecast Audio window while casting: a live capsule with waveform and volume, latency, level and stability charts, and the settings tabs" width="520" height="772" loading="lazy">
+            </picture>
+          </div>
+          <figcaption>The app itself, following your Windows light or dark theme.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="how">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="badge">How it works</span>
         <h2>Three steps. About two tenths of a second.</h2>
         <p>Pick a speaker and press Start. Under the hood, a direct, encrypted stream runs from your PC to the speaker.</p>
       </div>
       <div class="steps">
-        <div class="step reveal"><h3>Install and open</h3><p>Installer, MSI or portable. Per-user, so no administrator rights are needed.</p></div>
-        <div class="step reveal d1"><h3>Pick your speaker</h3><p>Speakers and groups on your network are found automatically.</p></div>
-        <div class="step reveal d2"><h3>Press Start</h3><p>Everything your PC plays now comes out of the speaker.</p></div>
+        <div class="card step reveal"><h3>Install and open</h3><p>Installer, MSI or portable. Per-user, so no administrator rights are needed.</p></div>
+        <div class="card step reveal"><h3>Pick your speaker</h3><p>Speakers and groups on your network are found automatically.</p></div>
+        <div class="card step reveal"><h3>Press Start</h3><p>Everything your PC plays now comes out of the speaker.</p></div>
       </div>
-      <div style="height:40px"></div>
-      <div class="flow" aria-hidden="true"></div>
-      <div class="pipeline reveal">
+      <div class="card pipeline reveal">
         <div class="stage"><small>01 CAPTURE</small><h4>WASAPI loopback</h4><p>The Windows output mix, timestamped by the audio clock.</p></div>
-        <div class="stage"><small>02 ENCODE</small><h4>Opus, 10 ms frames</h4><p>Up to 256 kbps stereo at 48 kHz.</p></div>
+        <div class="stage"><small>02 ENCODE</small><h4>Opus, 10 ms frames</h4><p>Up to 320 kbps stereo at 48 kHz.</p></div>
         <div class="stage"><small>03 PROTECT</small><h4>AES-128-CTR</h4><p>A fresh random key for every session.</p></div>
         <div class="stage"><small>04 STREAM</small><h4>Cast RTP over UDP</h4><p>Sender reports, ACKs and retransmits.</p></div>
         <div class="stage"><small>05 PLAY</small><h4>Speaker</h4><p>Google's audio-mirroring receiver plays it in sync.</p></div>
@@ -158,83 +315,91 @@
     </div>
   </section>
 
-  <section id="compare">
+  <section class="band" id="compare">
     <div class="container">
       <div class="section-head reveal">
-        <span class="kicker">Compare</span>
+        <span class="badge">Compare</span>
         <h2>Why not Chrome's Cast?</h2>
         <p>Chrome can cast one tab, or your desktop to a screen. Audio-only speakers and desktop apps fall through the gap.</p>
       </div>
-      <div class="table-wrap reveal">
+      <div class="card table-wrap reveal" tabindex="0" role="region" aria-label="Comparison with Chrome's Cast">
         <table>
-          <thead><tr><th></th><th>Chrome: Cast tab</th><th>Chrome: Cast desktop</th><th class="us">Chromecast Audio</th></tr></thead>
+          <thead><tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col">Chrome: Cast tab</th><th scope="col">Chrome: Cast desktop</th><th scope="col" class="us">Chromecast Audio</th></tr></thead>
           <tbody>
-            <tr><td>Desktop apps (Spotify, games, players)</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
-            <tr><td>Audio-only speakers (Nest Mini, Nest Audio)</td><td class="yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
-            <tr><td>Works without a browser window open</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
-            <tr><td>Tray controls and start with Windows</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
-            <tr><td>Mute the PC while casting</td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="no"><svg class="i"><use href="assets/icons.svg#x"/></svg></td><td class="us yes"><svg class="i"><use href="assets/icons.svg#check"/></svg></td></tr>
+            <tr><th scope="row">Desktop apps (Spotify, games, players)</th><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td><td class="us yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td></tr>
+            <tr><th scope="row">Audio-only speakers (Nest Mini, Nest Audio)</th><td class="yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="us yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td></tr>
+            <tr><th scope="row">Works without a browser window open</th><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="us yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td></tr>
+            <tr><th scope="row">Tray controls and start with Windows</th><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="us yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td></tr>
+            <tr><th scope="row">Mute the PC while casting</th><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="no"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#x"/></svg><span class="sr-only">No</span></td><td class="us yes"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg><span class="sr-only">Yes</span></td></tr>
           </tbody>
         </table>
       </div>
     </div>
   </section>
 
-  <section id="download">
+  <section class="band" id="download">
     <div class="container">
       <div class="section-head reveal">
-        <span class="kicker">Download</span>
+        <span class="badge">Download</span>
         <h2>Get Chromecast Audio.</h2>
-        <p>The build for your PC is highlighted. Unsure? Settings &rsaquo; System &rsaquo; About &rsaquo; System type.</p>
+        <p><span data-picked hidden>The build for your PC is selected. </span>Unsure? Settings &rsaquo; System &rsaquo; About &rsaquo; System type.</p>
       </div>
       <div class="dl-grid">
-        <div class="dl reveal" data-arch="x64">
-          <span class="badge">Recommended for this PC</span>
-          <h3><svg class="i"><use href="assets/icons.svg#windows-logo"/></svg>Windows x64</h3>
+        <div class="card dl reveal" data-arch="x64">
+          <span class="badge">Recommended for this PC</span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span>
+          <div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#windows-logo"/></svg></div>
+          <h3>Windows x64</h3>
           <p>Intel and AMD processors.</p>
           <div class="dl-actions">
-            <a class="btn btn-primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-setup.exe"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Installer</a>
-            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64.msi">MSI</a>
-            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-portable.exe">Portable</a>
+            <a class="btn btn-primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-setup.exe" aria-label="Download the x64 installer"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg>Installer</a>
+            <a class="btn btn-secondary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64.msi" aria-label="Download the x64 MSI package">MSI</a>
+            <a class="btn btn-secondary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-x64-portable.exe" aria-label="Download the x64 portable exe">Portable</a>
           </div>
         </div>
-        <div class="dl reveal d1" data-arch="arm64">
-          <span class="badge">Recommended for this PC</span>
-          <h3><svg class="i"><use href="assets/icons.svg#cpu"/></svg>Windows on ARM</h3>
+        <div class="card dl reveal" data-arch="arm64">
+          <span class="badge">Recommended for this PC</span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span>
+          <div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#cpu"/></svg></div>
+          <h3>Windows on ARM</h3>
           <p>Snapdragon and Copilot+ PCs.</p>
           <div class="dl-actions">
-            <a class="btn btn-primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-setup.exe"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Installer</a>
-            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64.msi">MSI</a>
-            <a class="btn btn-ghost" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-portable.exe">Portable</a>
+            <a class="btn btn-primary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-setup.exe" aria-label="Download the ARM64 installer"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg>Installer</a>
+            <a class="btn btn-secondary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64.msi" aria-label="Download the ARM64 MSI package">MSI</a>
+            <a class="btn btn-secondary" href="https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest/download/ChromecastAudio-arm64-portable.exe" aria-label="Download the ARM64 portable exe">Portable</a>
           </div>
         </div>
       </div>
-      <p class="note reveal">The app isn't code-signed yet, so Windows SmartScreen may show a warning: choose <em>More info</em> and then <em>Run anyway</em>. Every release is built from the public source by GitHub Actions, with SHA-256 checksums.</p>
+      <div class="alert reveal">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l6 10.6H2z"/><path d="M8 6.6v2.6M8 11v.05"/></svg>
+        <div><b>Windows SmartScreen may warn you</b><span>The app isn't code-signed yet: choose <em>More info</em>, then <em>Run anyway</em>. Every release is built from the public source by GitHub Actions, with SHA-256 checksums.</span></div>
+      </div>
     </div>
   </section>
 
-  <section id="faq">
+  <section class="band" id="faq">
     <div class="container">
       <div class="section-head reveal">
-        <span class="kicker">FAQ</span>
+        <span class="badge">FAQ</span>
         <h2>Questions, answered.</h2>
       </div>
       <div class="faq">
-        <details class="reveal"><summary>How do I cast my whole PC's sound to a Google Home or Nest speaker?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Install the app, choose your speaker and select <strong>Start casting</strong>. Everything your PC plays now comes out of that speaker.</div></details>
-        <details class="reveal"><summary>Does it work with Spotify, games and video players?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Yes. It casts the output of Windows itself, so any app that makes sound works, with no casting support needed in the app.</div></details>
-        <details class="reveal"><summary>How much delay is there? Can I watch videos?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">0.1–0.4 s, depending on the Delay setting. It's unnoticeable for music. For video, choose 0.1 s; a small offset may remain.</div></details>
-        <details class="reveal"><summary>Which devices are supported?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Google Cast devices that accept Chrome tab casting: Google Home and Nest speakers and displays, Chromecast, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too.</div></details>
-        <details class="reveal"><summary>Do I need Chrome or a Google account?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">No. The app talks to the speaker directly over your local network.</div></details>
-        <details class="reveal"><summary>Nothing plays. What should I check?<svg class="i"><use href="assets/icons.svg#plus"/></svg></summary><div class="answer">Make sure the PC and speaker are on the same network (guest Wi-Fi usually isolates devices), and allow the app in Windows Firewall. The app offers an <strong>Allow</strong> button when it detects this problem.</div></details>
+        <details class="acc reveal"><summary>How do I cast my whole PC's sound to a Google Home or Nest speaker?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Install the app, choose your speaker and select <strong>Start casting</strong>. Everything your PC plays now comes out of that speaker.</div></div></details>
+        <details class="acc reveal"><summary>Does it work with Spotify, games and video players?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes. It casts the output of Windows itself, so any app that makes sound works, with no casting support needed in the app.</div></div></details>
+        <details class="acc reveal"><summary>How much delay is there? Can I watch videos?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync and the delay is at least 0.4 s.</div></div></details>
+        <details class="acc reveal"><summary>Can I show my PC's screen on a TV?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on <strong>Show my screen</strong> to mirror your main screen or one window, with the sound in sync. Speakers just get the sound.</div></div></details>
+        <details class="acc reveal"><summary>Which devices are supported?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Google Cast devices that accept Chrome tab casting: Google Home and Nest speakers and displays, Chromecast, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too.</div></div></details>
+        <details class="acc reveal"><summary>Does it work on Windows on ARM?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs.</div></div></details>
+        <details class="acc reveal"><summary>Do I need Chrome or a Google account?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>No. The app talks to the speaker directly over your local network.</div></div></details>
+        <details class="acc reveal"><summary>How do updates work?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>The installer and portable versions check GitHub for a new version, verify the download against the release's SHA-256 checksum and install it while the app is idle or as you close it. You can turn this off. MSI copies tell you about a new version, and Open download page takes you to it.</div></div></details>
+        <details class="acc reveal"><summary>Nothing plays. What should I check?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Make sure the PC and speaker are on the same network (guest Wi-Fi usually isolates devices), and allow the app in Windows Firewall. The app offers an <strong>Allow</strong> button when it detects this problem.</div></div></details>
       </div>
     </div>
   </section>
 
   <div class="container">
-    <div class="cta reveal">
+    <div class="card cta reveal">
       <h2>Make every speaker your PC speaker.</h2>
       <p>Free, open source, and about two tenths of a second from your PC to the room.</p>
-      <a class="btn btn-primary" href="#download"><svg class="i"><use href="assets/icons.svg#download-simple"/></svg>Download for Windows</a>
+      <a class="btn btn-primary btn-xl" href="#download"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg>Download for Windows</a>
     </div>
   </div>
 </main>
@@ -253,6 +418,6 @@
     <p class="legal">&copy; <span data-year>2026</span> PiCode Development &middot; Vaibhav Dewangan. Chromecast, Google Cast, Google Home and Google Nest are trademarks of Google LLC. This independent project is not affiliated with or endorsed by Google.</p>
   </div>
 </footer>
-<script src="assets/site.js" defer></script>
+<script src="assets/site.js?v=1.5.0-2" defer></script>
 </body>
 </html>
