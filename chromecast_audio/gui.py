@@ -79,6 +79,11 @@ log = logging.getLogger(__name__)
 
 W = QFont.Weight
 
+THEMES = ("system", "light", "dark")
+AUTOCAST_FOR = 600.0             # "Cast when the app opens" waits this long for the speaker to show up
+AUTOCAST_RETRY_MS = 10_000       # ...and tries again this long after a failed start
+AUTOCAST_TRIES = 6
+
 
 def icon(name: str, color: str | None = None) -> QIcon:
     """Phosphor icon in a theme colour. An unknown name falls back to a neutral
@@ -107,16 +112,22 @@ class SourceField(QPushButton):
         self._text.setMinimumWidth(0)
         self._text.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._chevron = QLabel()
-        self._chevron.setPixmap(icon("ph.caret-down", theme.TEXT_3).pixmap(12, 12))
         for w in (self._icon, self._text, self._chevron):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(self._icon)
         lay.addWidget(self._text, 1)
         lay.addWidget(self._chevron)
         self._full = ""
+        self._glyph = "ph.monitor"
+        self.retheme()
+
+    def retheme(self) -> None:
+        self._icon.setPixmap(icon(self._glyph, theme.TEXT_2).pixmap(16, 16))
+        self._chevron.setPixmap(icon("ph.caret-down", theme.TEXT_3).pixmap(12, 12))
 
     def set_source(self, icon_name: str, text: str) -> None:
-        self._icon.setPixmap(icon(icon_name, theme.TEXT_2).pixmap(16, 16))
+        self._glyph = icon_name
+        self.retheme()
         self._full = text
         self.setToolTip(text)
         self._elide()
@@ -153,7 +164,10 @@ class MainWindow(QWidget):
         self.state = "idle"
         self.volume = 50
         self.volume_touched = 0.0
-        self.autostart_done = False
+        self.autostart_done = False         # auto-cast has happened, or the user took over
+        self.autocast_until = time.monotonic() + AUTOCAST_FOR
+        self.autocast_tries = 0
+        self.autocasting = False            # the start in progress was automatic
         self.pending_switch: str | None = None
         self.quitting = False
         self.hidden_hint_shown = False
@@ -164,6 +178,7 @@ class MainWindow(QWidget):
         self.setWindowIcon(QIcon(resource_path("assets/icon.ico")))
         self.wide = None
         self._build()
+        self.retheme()
         self._restore_geometry()
         self._load_sources()
 
@@ -174,7 +189,6 @@ class MainWindow(QWidget):
         autostart.repair()
         self.startup_switch.setChecked(autostart.is_enabled())
         self.engine.start_discovery()
-        QTimer.singleShot(15000, lambda: setattr(self, "autostart_done", True))
         self._apply_state()
         if not start_hidden:
             self.show()
@@ -203,12 +217,11 @@ class MainWindow(QWidget):
         # Header
         head = QHBoxLayout()
         head.setSpacing(12)
-        tile = QLabel()
-        tile.setObjectName("AppTile")
-        tile.setFixedSize(40, 40)
-        tile.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tile.setPixmap(icon("ph.speaker-high-fill", theme.ACCENT).pixmap(22, 22))
-        head.addWidget(tile)
+        self.app_tile = QLabel()
+        self.app_tile.setObjectName("AppTile")
+        self.app_tile.setFixedSize(40, 40)
+        self.app_tile.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        head.addWidget(self.app_tile)
         titles = QVBoxLayout()
         titles.setSpacing(0)
         title = QLabel(APP_NAME)
@@ -234,7 +247,7 @@ class MainWindow(QWidget):
         # Alert: the firewall may be blocking the speaker (folds open only when it is)
         fw = ChipButton("Allow in Firewall")
         fw.clicked.connect(self._fix_firewall)
-        self.banner = Alert("ph.warning", theme.WARN_ICON, "Windows Firewall may be blocking this app",
+        self.banner = Alert("ph.warning", "WARN_ICON", "Windows Firewall may be blocking this app",
                             "The speaker isn't answering. Allow the app through the firewall, then start casting again.",
                             action=fw)
         self.banner.hide()
@@ -245,7 +258,7 @@ class MainWindow(QWidget):
         # Alert: a new version (found, downloading, or ready to install)
         self.update_btn = ChipButton("Restart to update")
         self.update_btn.clicked.connect(self._on_update_button)
-        self.update_banner = Alert("ph.arrow-circle-up", theme.INFO_ICON, "A new version is available", "",
+        self.update_banner = Alert("ph.arrow-circle-up", "INFO_ICON", "A new version is available", "",
                                    action=self.update_btn)
         self.update_banner.hide()
         self.update_fold = Collapse(self.update_banner)
@@ -279,7 +292,6 @@ class MainWindow(QWidget):
         vol = QHBoxLayout()
         vol.setSpacing(10)
         self.vol_icon = QLabel()
-        self.vol_icon.setPixmap(icon("ph.speaker-high").pixmap(18, 18))
         vol.addWidget(self.vol_icon)
         self.slider = VolumeSlider()
         self.slider.setRange(0, 100)
@@ -445,7 +457,16 @@ class MainWindow(QWidget):
         l3 = QVBoxLayout(c3)
         l3.setContentsMargins(0, 0, 0, 0)
         l3.setSpacing(12)
-        l3.addWidget(desc_label("How the app starts and behaves."))
+        l3.addWidget(desc_label("How the app looks, starts and behaves."))
+        self.theme_box = ChoiceCards()
+        for title, sub, picture in (("System", "Automatic", "ph.desktop"), ("Light", "Always light", "ph.sun"),
+                                    ("Dark", "Always dark", "ph.moon")):
+            self.theme_box.addItem(title, sub, picture)
+        chosen = self.settings["theme"]
+        self.theme_box.setCurrentIndex(THEMES.index(chosen) if chosen in THEMES else 0)
+        self.theme_box.changed.connect(self._on_theme)
+        l3.addWidget(field("Theme", self.theme_box))
+        l3.addWidget(divider())
         self.silence_switch = ToggleSwitch(bool(self.settings["silence_pc"]))
         self.silence_switch.toggled.connect(self._on_silence)
         l3.addWidget(SettingRow("Mute this PC while casting", self.silence_switch,
@@ -565,6 +586,28 @@ class MainWindow(QWidget):
     def _save_geometry(self) -> None:
         self.settings.update(window_geometry=bytes(self.saveGeometry().toBase64()).decode())
 
+    # ------------------------------------------------------------------ theme
+    def retheme(self) -> None:
+        self.app_tile.setPixmap(icon("ph.speaker-high-fill", theme.ACCENT).pixmap(22, 22))
+        self.vol_icon.setPixmap(icon("ph.speaker-high").pixmap(18, 18))
+        self._mark_sources()
+
+    def _mark_sources(self) -> None:
+        for i in range(self.source_box.count()):
+            self.source_box.setItemIcon(i, icon("ph.speaker-simple-low" if i else "ph.monitor"))
+
+    def _on_theme(self, i: int) -> None:
+        self.settings.update(theme=THEMES[i])
+        self.sync_theme()
+
+    def sync_theme(self) -> None:
+        """Show the chosen theme; also called when Windows itself switches between light and dark."""
+        if theme.use(self.settings["theme"]):
+            load_stylesheet()
+            theme.restyle(self)
+            _style_title_bar(self)
+        self.tray.retheme()                 # the tray glyph follows the taskbar, whatever the app's theme is
+
     # ---------------------------------------------------------------- helpers
     @staticmethod
     def _combo(cls=Combo) -> QComboBox:
@@ -628,9 +671,10 @@ class MainWindow(QWidget):
             default, names = "", []
         self.sources = [""] + names
         self.source_box.clear()
-        self.source_box.addItem(icon("ph.monitor"), f"Windows default · {default}" if default else "Windows default")
+        self.source_box.addItem(f"Windows default · {default}" if default else "Windows default")
         for n in names:
-            self.source_box.addItem(icon("ph.speaker-simple-low"), n)
+            self.source_box.addItem(n)
+        self._mark_sources()
         saved = self.settings["source"] or ""
         self.source_box.setCurrentIndex(self.sources.index(saved) if saved in self.sources else 0)
 
@@ -653,7 +697,11 @@ class MainWindow(QWidget):
 
     def _update_speakers(self) -> None:
         keep = self.selected_uuid
-        self.speakers = self.engine.speakers()
+        found = self.engine.speakers()
+        if found and found == self.speakers and self.speaker_box.count() == len(found):
+            self._auto_cast()                               # devices announce themselves all the time: nothing new
+            return
+        self.speakers = found
         self.speaker_box.clear()
         self.speaker_row.setVisible(bool(self.speakers))     # no list yet: the Empty card with its spinner shows
         self.empty.setVisible(not self.speakers)
@@ -676,10 +724,21 @@ class MainWindow(QWidget):
             n = len(self.speakers)
             self._set_status(f"{n} speaker{'s' if n != 1 else ''} found. Ready to cast.", "ph.check-circle")
         self._apply_state()
-        if (self.autocast_switch.isChecked() and not self.autostart_done and self.state == "idle"
-                and self.speakers[idx].uuid == self.settings["speaker_uuid"]):
+        self._auto_cast()
+
+    def _auto_cast(self) -> None:
+        """"Cast when the app opens": as soon as the last speaker shows up. At sign-in that can take a while
+        (Wi-Fi connects late), and the first try can fail, so keep at it until the user does something."""
+        speaker = self.selected_speaker()
+        if (self.autostart_done or self.quitting or self.state != "idle" or not self.autocast_switch.isChecked()
+                or speaker is None or speaker.uuid != self.settings["speaker_uuid"]):
+            return
+        if time.monotonic() > self.autocast_until or self.autocast_tries >= AUTOCAST_TRIES:
             self.autostart_done = True
-            self._start()
+            return
+        self.autostart_done = self.autocasting = True
+        self.autocast_tries += 1
+        self._start()
 
     def _apply_state(self) -> None:
         idle = self.state == "idle"
@@ -751,6 +810,7 @@ class MainWindow(QWidget):
 
     # ---------------------------------------------------------------- actions
     def _toggle(self) -> None:
+        self.autostart_done, self.autocasting = True, False
         if self.state == "idle":
             self._start()
         else:
@@ -842,13 +902,15 @@ class MainWindow(QWidget):
     def _on_screen_toggle(self, on: bool) -> None:
         self.settings.update(mirror_screen=on)
         for box in (*self.screen_boxes, *self.screen_switches):
-            box.setEnabled(self.state == "idle" and on)
+            box.setEnabled(self.state in ("idle", "casting") and on)
 
     def _on_silence(self, on: bool) -> None:
         self.settings.update(silence_pc=on)
         self.engine.set_silence_pc(on)
 
     def _on_startup(self, on: bool) -> None:
+        if on == autostart.is_enabled():
+            return                       # only showing what is already set: writing would repoint the entry at this copy
         try:
             autostart.set_enabled(on)
         except OSError as e:
@@ -870,6 +932,7 @@ class MainWindow(QWidget):
         idx = next((i for i, s in enumerate(self.speakers) if s.uuid == uuid), None)
         if idx is None:
             return
+        self.autostart_done, self.autocasting = True, False
         if self.state == "idle":
             self.speaker_box.setCurrentIndex(idx)
             self._sync_selected()
@@ -938,8 +1001,8 @@ class MainWindow(QWidget):
     def _show_update(self, stage: str, title: str, text: str, button: str, enabled: bool = True,
                      tone: str = "info") -> None:
         self.update_stage = stage
-        icon, color = (("ph.warning", theme.WARN_ICON) if tone == "warn" else ("ph.arrow-circle-up", theme.INFO_ICON))
-        self.update_banner.set_content(icon, color, title, text)
+        mark = ("ph.warning", "WARN_ICON") if tone == "warn" else ("ph.arrow-circle-up", "INFO_ICON")
+        self.update_banner.set_content(*mark, title, text)
         self.update_btn.set_label(button)
         self.update_btn.setEnabled(enabled)
         if not self.update_open:
@@ -1086,6 +1149,11 @@ class MainWindow(QWidget):
                 ico = {"starting": "ph.spinner-gap", "casting": "ph.broadcast"}.get(self.state, "ph.info")
                 self._set_status(data["message"], ico)
             self._apply_state()
+            if self.state == "casting":
+                self.autocasting = False
+            elif self.state == "idle" and self.autocasting:         # the automatic start failed
+                self.autocasting = self.autostart_done = False
+                QTimer.singleShot(AUTOCAST_RETRY_MS, self._auto_cast)
             if self.state == "idle":
                 self._install_quietly()
             if self.state == "idle" and self.pending_switch:
@@ -1190,7 +1258,6 @@ class TrayIcon(QSystemTrayIcon):
         self.win = win
         self._idle = _tray_icon(False)
         self._live = _tray_icon(True)
-        self.setIcon(self._idle)
         self.menu = QMenu()
         self.menu.aboutToShow.connect(self._build_menu)
         self.setContextMenu(self.menu)
@@ -1201,6 +1268,11 @@ class TrayIcon(QSystemTrayIcon):
     def _on_activated(self, reason) -> None:
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self.win.show_window()
+
+    def retheme(self) -> None:
+        self._idle = _tray_icon(False)
+        self._live = _tray_icon(True)
+        self.refresh()
 
     def refresh(self) -> None:
         w = self.win
@@ -1339,6 +1411,13 @@ def _style_title_bar(win: QWidget) -> None:
         pass
 
 
+def load_stylesheet() -> None:
+    """(Re)build the application stylesheet from the current palette."""
+    from .settings import data_dir
+
+    QApplication.instance().setStyleSheet(theme.stylesheet(theme.write_glyphs(os.path.join(data_dir(), "ui"))))
+
+
 def run_gui(start_hidden: bool = False) -> int:
     show_event = _single_instance(start_hidden)
     if show_event is None:
@@ -1352,16 +1431,18 @@ def run_gui(start_hidden: bool = False) -> int:
     app.setOrganizationName(COMPANY)
     app.setQuitOnLastWindowClosed(False)
     app.setStyle("Fusion")
-    theme.apply()
+    theme.use(Settings()["theme"])
     theme.load_fonts()
     app.setFont(theme.font(10))
-    from .settings import data_dir
-
-    app.setStyleSheet(theme.stylesheet(theme.write_glyphs(os.path.join(data_dir(), "ui"))))
+    load_stylesheet()
 
     bridge = Bridge()
     win = MainWindow(bridge, start_hidden)
     _style_title_bar(win)
+    # Windows switched between light and dark (queued: let Qt finish its own update first)
+    app.styleHints().colorSchemeChanged.connect(lambda _scheme: win.sync_theme(), Qt.ConnectionType.QueuedConnection)
     _watch_show_requests(show_event, bridge)
+    # Shutting down or signing out ends the app without a clean stop: don't leave the PC muted.
+    app.commitDataRequest.connect(lambda _manager: win.engine.restore_pc_sound(), Qt.ConnectionType.DirectConnection)
     win.start_update_checks()
     return app.exec()

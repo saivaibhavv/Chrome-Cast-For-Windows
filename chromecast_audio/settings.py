@@ -19,7 +19,7 @@ DEFAULTS: dict[str, Any] = {
     "silence_pc": True,
     "mirror_screen": False,    # also show the PC's screen (TVs and set-top boxes only)
     "screen_source": "display:primary",  # display:primary | display:<device> | all
-    "screen_height": 0,        # tallest picture to send; 0 = Auto (match the device, up to 1080p)
+    "screen_height": 0,        # tallest picture to send; 0 = Auto (the PC screen's own height, up to 1080p)
     "screen_fit": "fit",       # fit | fill | stretch
     "screen_margin": 0,        # percent of the picture to leave black on every side (TV overscan)
     "screen_fps": 0,           # 0 = Auto (30)
@@ -27,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "screen_codec": "auto",    # auto | vp8 | h264
     "screen_ignore_limits": False,  # send what was chosen even if the device says it shows less
     "screen_adapt": True,      # lower the picture quality automatically when the network struggles
+    "theme": "system",         # system | light | dark
     "autostart": False,
     "auto_update": True,       # look for new versions and install them without asking
     "update_tried": "",        # the version we last handed to the installer (stops a failing update looping)

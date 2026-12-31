@@ -49,6 +49,8 @@ def set_enabled(enabled: bool) -> None:
 
 def repair() -> None:
     """If enabled but the app moved (or was updated elsewhere), point it here."""
+    if os.environ.get("CHROMECAST_AUDIO_HOME"):
+        return                       # a second copy for testing must not take over the installed one's entry
     cur = _current()
     if cur is not None and cur != launch_command():
         try:

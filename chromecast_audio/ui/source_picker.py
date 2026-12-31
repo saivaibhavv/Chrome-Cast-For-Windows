@@ -107,10 +107,13 @@ class SourcePicker(QDialog):
                 self._grid.addWidget(self._tile(info), row + n // COLUMNS, n % COLUMNS)
             row += (len(group) + COLUMNS - 1) // COLUMNS
         self._grid.setRowStretch(row, 1)
-        self.setStyleSheet(self._style())
+        self.retheme()
         tile_w = THUMB.width() + 26
         self.resize(min(COLUMNS * (tile_w + 12) + 60, 900), 560)
         self._shown_once = False
+
+    def retheme(self) -> None:
+        self.setStyleSheet(self._style())
 
     def showEvent(self, e) -> None:  # noqa: N802
         """Opening is something the user just did: fade the dialog in and bring the tiles in one after another."""

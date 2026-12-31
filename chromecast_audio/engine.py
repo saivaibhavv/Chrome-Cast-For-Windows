@@ -13,26 +13,39 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 
 from . import APP_NAME, pc_volume
 from .capture import LoopbackCapture
 from .caster import Discovery, MirrorSession
+from .power import CastingPower
 from .screen import (
-    AUTO_HEIGHT,
     CODEC_PREFERENCE,
     SCREEN_FPS,
     SCREEN_MIN_DELAY_MS,
     ScreenMirror,
     ScreenOptions,
+    auto_height,
     bitrate_for,
     canvas_size,
     fit_to_display,
     limit_bitrate,
 )
 from .settings import Settings
-from .streaming import CastStreamingSender, CastTransport, FrameClock, OpusEncoder, StreamConfig, VideoConfig
+from .streaming import (
+    PACE_HEADROOM,
+    SAMPLE_RATE,
+    Cancelled,
+    CastStreamingSender,
+    CastTransport,
+    FrameClock,
+    NoScreenError,
+    OpusEncoder,
+    StreamConfig,
+    VideoConfig,
+)
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +66,15 @@ DELAYS = {
 MAX_RETRIES = 8                 # ~30 s: another sender's claim on the speaker lasts ~15 s
 NO_FEEDBACK_AFTER = 5.0         # seconds without any ACKed audio after (re)starting a stream
 FEEDBACK_LOST_AFTER = 3.0       # seconds without ACKed audio once it was flowing
-TAKEOVER_WINDOW = 20.0          # a second silent spell this soon after reconnecting = someone else took over
+SOUND_STALLED_AFTER = 4.0       # seconds without ACKed audio while the picture still gets through
+OFFLINE_GIVE_UP = 600.0         # keep trying to reach a speaker that dropped off the network for this long
+RECONNECT_EVERY = 12.0          # ...with a fresh connection this often
+SLEEP_GAP = 5.0                 # the control loop standing still for this long means the PC was asleep
+CODEC_CRASH_WINDOW = 15.0       # a receiver closing this soon after an H.264 stream starts can't play it
+CAPTURE_GIVE_UP = 20.0          # seconds without any usable audio device before giving up
+APPLY_SETTLE = 0.4              # changes made this close together share one new stream
+HEALTH_LOG_EVERY = 15.0
+SEARCH_AGAIN_AFTER = (10.0, 20.0, 40.0, 60.0)   # no speaker found: look again on new sockets, less and less often
 STABLE_AFTER = 30.0             # seconds of healthy streaming that reset the retry counter
 DEVICE_CHECK_EVERY = 3.0
 RESTORE_PC_SOUND_AFTER = 30.0   # no audio reaching the speaker for this long: unmute the PC
@@ -99,6 +120,10 @@ class Engine:
         self._muted_device: str | None = None
         self._mute_claim = pc_volume.MuteClaim(settings.path)
         self._pending_volume: float | None = None
+        self._power = CastingPower()
+        self._searching = False          # discovery has been started
+        self._searches = 0
+        self._next_search = 0.0
         self._reset_session_vars()
 
         self._restore_pc_mute_after_crash()
@@ -108,9 +133,11 @@ class Engine:
     # ------------------------------------------------------------------ API
     def start_discovery(self) -> None:
         self.discovery.start()
+        self._next_search = time.monotonic() + SEARCH_AGAIN_AFTER[0]
+        self._searching = True
 
     def refresh_speakers(self) -> None:
-        threading.Thread(target=self.discovery.refresh, daemon=True).start()
+        self._q.put(("refresh",))
 
     def speakers(self):
         return self.discovery.speakers()
@@ -123,7 +150,7 @@ class Engine:
                                    delay_ms=delay_ms, silence_pc=silence_pc, screen=screen)))
 
     def stop(self) -> None:
-        self._stop_requested.set()
+        self._abandon_connecting()
         self._q.put(("stop",))
 
     def set_volume(self, level: float) -> None:
@@ -149,18 +176,31 @@ class Engine:
         v = self._video_sender
         if v is not None:
             stats.update(video_frames=v.frames_sent, video_dropped=v.frames_dropped,
-                         video_retransmits=v.retransmits,
+                         video_retransmits=v.retransmits, video_delay_ms=v.playout_delay_ms,
+                         video_held=self._screen.frames_held if self._screen else 0,
+                         backlog_ms=s.backlog() * 1000, video_backlog_ms=v.backlog() * 1000,
+                         pace_mbit=v.transport.pace_bps / 1e6,
                          encode_ms=self._screen.encode_ms if self._screen else 0.0,
                          quality_level=self._screen.level if self._screen else 0)
         return stats
 
     def shutdown(self, timeout: float = 8.0) -> None:
-        self._stop_requested.set()
+        self._abandon_connecting()
         self._q.put(("quit",))
         self._thread.join(timeout)
         self.discovery.close()
 
+    def restore_pc_sound(self) -> None:
+        """Unmute this PC right now, from any thread: Windows is shutting down and won't wait for a clean stop."""
+        self._unmute_pc()
+
     # ------------------------------------------------------------ helpers
+    def _abandon_connecting(self) -> None:
+        self._stop_requested.set()
+        session = self._session
+        if session is not None:
+            session.cancel()
+
     def _emit(self, kind: str, **data) -> None:
         try:
             self.on_update(kind, **data)
@@ -182,9 +222,16 @@ class Engine:
         self._retries = 0
         self._retry_at = 0.0
         self._connection_lost = False
+        self._offline_since = 0.0
+        self._next_reconnect = 0.0
+        self._capture_lost_at = 0.0
         self._last_device_check = 0.0
         self._hint_shown = False
-        self._last_feedback_loss = 0.0
+        self._no_screen = False          # the device can't show a screen: only the sound is sent
+        self._codec = ""                 # video codec in use
+        self._our_app: str | None = None # receiver app session we started, kept across reconnects
+        self._next_health_log = 0.0
+        self._health = (0, 0, 0)
         self._last_audio_ok = 0.0
         self._shown_level = 0
         self._applying_from: dict | None = None   # the settings before a change that needs a new stream
@@ -199,9 +246,11 @@ class Engine:
 
     def _casting_message(self) -> str:
         if self._screen is not None:
-            lowered = " · lowered to keep up with your Wi-Fi" if self._screen.level else ""
+            lowered = " · quality lowered to stay smooth" if self._screen.level else ""
             return (f"Showing your screen and sound on {self.speaker_name} · "
                     f"{self._screen.width}×{self._screen.height}{lowered}")
+        if self._no_screen:
+            return f"Casting sound to {self.speaker_name} · it has no screen to show yours on"
         return (f"Casting to {self.speaker_name} · {self._opts['bitrate'] // 1000} kbps Opus · "
                 f"{self._opts['delay_ms']} ms delay")
 
@@ -209,11 +258,14 @@ class Engine:
     def _control_loop(self) -> None:
         last_tick = 0.0
         while True:
+            waiting_since = time.monotonic()
             try:
                 item = self._q.get(timeout=0.25)
             except queue.Empty:
                 item = None
             try:
+                if time.monotonic() - waiting_since > SLEEP_GAP:
+                    self._after_sleep()
                 if item is not None:
                     kind = item[0]
                     if kind == "quit":
@@ -231,16 +283,48 @@ class Engine:
                         self._do_silence_pc(item[1])
                     elif kind == "update":
                         self._do_update(item[1])
+                    elif kind == "refresh":
+                        self._search_again()
                     elif kind == "session":
                         self._on_session_event(item[1], item[2], item[3])
                 now = time.monotonic()
                 if now - last_tick >= 0.25:
                     last_tick = now
                     self._tick(now)
+                    self._tick_search(now)
             except Exception:
                 log.exception("Engine error")
                 if self.state != "idle":
                     self._teardown("Stopped because of an unexpected error (see log)", error=True)
+
+    def _search_again(self) -> None:
+        self.discovery.refresh(new_sockets=self.state == "idle")
+        self._next_search = time.monotonic() + SEARCH_AGAIN_AFTER[min(self._searches, len(SEARCH_AGAIN_AFTER) - 1)]
+
+    def _tick_search(self, now: float) -> None:
+        """At sign-in the app is often up before Wi-Fi is, and would listen on the wrong network for ever."""
+        if not self._searching or self.state != "idle" or now < self._next_search:
+            return
+        if self.speakers():
+            self._searches = 0
+            self._next_search = now + SEARCH_AGAIN_AFTER[0]
+            return
+        self._searches += 1
+        self._search_again()
+
+    def _after_sleep(self) -> None:
+        log.info("The PC was asleep")
+        if self.state == "idle":
+            if self._searching:
+                self._search_again()
+        elif self.state == "casting":
+            # The connection is dead even if Windows hasn't noticed: start over, with a full set of tries.
+            self._retries = 0
+            self._retry_at = 0.0
+            self._offline_since = 0.0
+            self._last_audio_ok = time.monotonic()
+            self._drop_session()
+            self._go_offline()
 
     def _do_start(self, opts: dict) -> None:
         if self.state != "idle":
@@ -253,15 +337,13 @@ class Engine:
             return
         self.speaker_name = speaker.name
         self._set_state("starting", f"Connecting to {speaker.name}…")
+        wanted_screen = opts.get("screen")
         try:
+            if wanted_screen and not speaker.has_screen:
+                self._send_sound_only()
+            self._power.hold(screen=bool(self._opts.get("screen")))
             self._start_capture()
-            cast = self.discovery.connect(speaker.uuid)
-            if self._stop_requested.is_set():
-                cast.disconnect(timeout=2)
-                return self._teardown("Stopped")
-            sess = MirrorSession(cast, on_event=None)
-            sess.on_event = lambda kind, **data: self._q.put(("session", sess, kind, data))
-            self._session = sess
+            self._open_session(speaker.uuid)
             self._negotiate()
             if self._stop_requested.is_set():
                 return self._teardown("Stopped")
@@ -270,8 +352,8 @@ class Engine:
                 self.settings.update(speaker_uuid=speaker.uuid, speaker_name=speaker.name,
                                      speaker_host=speaker.host, source=opts["source"],
                                      bitrate=opts["bitrate"], delay_ms=opts["delay_ms"],
-                                     silence_pc=opts["silence_pc"], mirror_screen=bool(opts.get("screen")))
-                screen = opts.get("screen")
+                                     silence_pc=opts["silence_pc"], mirror_screen=bool(wanted_screen))
+                screen = wanted_screen
                 if screen:
                     self.settings.update(
                         screen_height=screen.height, screen_fit=screen.fit, screen_margin=screen.margin,
@@ -280,27 +362,60 @@ class Engine:
                         # a window is gone next time: only displays are remembered
                         **({} if screen.source.startswith("window:") else {"screen_source": screen.source}))
             self.discovery.add_known_host(speaker.host)
-            if sess.volume is not None:
-                self._emit("volume", level=sess.volume)
+            if self._session.volume is not None:
+                self._emit("volume", level=self._session.volume)
             self._set_state("casting", f"Starting stream on {speaker.name}…")
+        except Cancelled:
+            self._teardown("Stopped")
         except Exception as e:
             log.exception("Start failed")
             self._teardown(f"Couldn't start: {e}", error=True)
 
+    def _send_sound_only(self) -> None:
+        log.info("%s can't show a screen: casting the sound only", self.speaker_name)
+        self._no_screen = True
+        self._opts = {**self._opts, "screen": None}
+
+    def _drop_session(self) -> None:
+        old, self._session = self._session, None
+        if old is not None:
+            self._our_app = old.session_id or self._our_app
+            threading.Thread(target=old.stop, kwargs={"quit_app": False}, daemon=True).start()
+
+    def _open_session(self, uuid: str, timeout: float = 15) -> None:
+        """Connect to the speaker, replacing the session we had (if any)."""
+        self._drop_session()
+        cast = self.discovery.connect(uuid, timeout, self._stop_requested.is_set)
+        sess = MirrorSession(cast, on_event=lambda *a, **k: None)
+        sess.on_event = lambda kind, **data: self._q.put(("session", sess, kind, data))
+        self._session = sess
+        if self._stop_requested.is_set():
+            raise Cancelled
+
     def _negotiate(self) -> None:
+        """Start a new stream; a device that turns out to have no screen gets the sound alone."""
+        try:
+            self._negotiate_stream()
+        except NoScreenError:
+            self._send_sound_only()
+            self._negotiate_stream()
+
+    def _negotiate_stream(self) -> None:
         """(Re)launch the receiver app, send an OFFER and start a new RTP stream."""
         sess = self._session
         cfg = StreamConfig(bitrate=self._opts["bitrate"], target_delay_ms=self._opts["delay_ms"])
         screen: ScreenOptions | None = self._opts.get("screen")
         if screen:
-            width, height = canvas_size(screen.height or AUTO_HEIGHT)
+            width, height = canvas_size(screen.height or auto_height())
             fps = screen.fps or SCREEN_FPS
             cfg.video = VideoConfig(width, height, fps=fps,
                                     bitrate=screen.bitrate * 1_000_000 or bitrate_for(width, height, fps),
                                     codecs=CODEC_PREFERENCE.get(screen.codec, CODEC_PREFERENCE["auto"]))
             cfg.target_delay_ms = max(cfg.target_delay_ms, SCREEN_MIN_DELAY_MS)
         self._close_streams()      # frees our fixed local port for the new stream
+        self._power.hold(screen=bool(screen))
         got = sess.start_stream(cfg)
+        self._codec = got.video_codec or ""
         self._transport = CastTransport()
         self._sender = CastStreamingSender(sess.host, got.port, cfg, got.audio_ssrc, transport=self._transport)
         if cfg.video and got.video_codec:
@@ -315,16 +430,19 @@ class Engine:
                 bitrate = bitrate_for(width, height, fps)
             if not screen.ignore_limits:
                 bitrate = limit_bitrate(bitrate, got.answer)
+            self._transport.allow_bitrate(bitrate * PACE_HEADROOM)
             self._screen = ScreenMirror(self._video_sender, got.video_codec, width, height, fps, bitrate,
-                                        screen)
+                                        screen, audio=self._sender)
             self._screen.start()
             log.info("Showing the screen as %s %dx%d at %d fps (%s)", got.video_codec, width, height, fps,
                      screen.source)
         log.info("Negotiated stream %s:%d -> %s:%d (receiver ssrc %d)", "0.0.0.0",
                  self._sender.sock.getsockname()[1], sess.host, got.port, got.audio_ssrc)
-        self._encoder = OpusEncoder(cfg.bitrate, self._capture.rate)
+        self._encoder = OpusEncoder(cfg.bitrate, self._capture.rate if self._capture else SAMPLE_RATE)
         self._stream_started = time.monotonic()
         self._healthy_since = 0.0
+        self._next_health_log = self._stream_started + HEALTH_LOG_EVERY
+        self._health = (0, 0, 0)
 
     def _close_streams(self) -> None:
         screen, self._screen = self._screen, None
@@ -381,7 +499,7 @@ class Engine:
                 log.exception("Encoding/sending failed")
 
     def _schedule_retry(self, why: str) -> None:
-        if self._retry_at:
+        if self._retry_at or self._connection_lost:
             return
         self._retries += 1
         if self._retries > MAX_RETRIES:
@@ -392,8 +510,73 @@ class Engine:
         self._status(f"{why} - reconnecting…")
         self._retry_at = time.monotonic() + delay
 
+    def _go_offline(self) -> None:
+        """The control connection is down: nothing can be negotiated until it is back, so wait for that
+        rather than use up the retries."""
+        now = time.monotonic()
+        if not self._connection_lost:
+            self._connection_lost = True
+            self._status(f"Lost connection to {self.speaker_name} - reconnecting…")
+        if not self._offline_since:
+            self._offline_since = now
+            self._next_reconnect = now + (0.0 if self._session is None else 2.0)
+        self._retry_at = 0.0
+        self._healthy_since = 0.0
+
+    def _back_online(self) -> None:
+        if not self._connection_lost:
+            return
+        log.info("Connection restored")
+        other = self._session.in_use_by_other(self._session.session_id or self._our_app)
+        if other:                        # started while we were away (e.g. the PC was asleep): leave it alone
+            self._teardown(f"{other} is now using {self.speaker_name}.", quit_app=False)
+            return
+        self._connection_lost = False
+        self._offline_since = 0.0
+        self._retries = 0
+        if self._sender is None or self._sender.seconds_since_progress() > 1.0:
+            self._retry_at = time.monotonic()           # the stream died with the connection
+
+    def _tick_offline(self, now: float) -> None:
+        if now - self._offline_since > OFFLINE_GIVE_UP:
+            self._teardown(f"Lost the connection to {self.speaker_name}.", error=True)
+        elif self._session is not None and self._session.connected and not self._session.connection_ended \
+                and now >= self._next_reconnect:
+            self._back_online()
+        elif now >= self._next_reconnect:
+            # pychromecast retries by itself, but waits longer each time (up to 5 minutes) and can
+            # hold on to an address the speaker no longer has.
+            try:
+                self._open_session(self._opts["uuid"], timeout=6)
+            except Cancelled:
+                self._teardown("Stopped")
+                return
+            except Exception as e:
+                log.info("%s is still unreachable: %s", self.speaker_name, e)
+                self._next_reconnect = time.monotonic() + RECONNECT_EVERY
+            else:
+                self._back_online()
+
+    def _renegotiate(self) -> None:
+        try:
+            self._negotiate()
+            self._applying_from = None
+        except Cancelled:
+            self._teardown("Stopped")
+        except Exception as e:
+            log.warning("Renegotiation failed: %s", e)
+            if self._session is None or not self._session.connected:
+                self._go_offline()
+            elif self._applying_from is not None:
+                # The device refused the new settings: say so and go back to the old ones.
+                self._opts, self._applying_from = self._applying_from, None
+                self._status(f"Couldn't apply the new settings: {e}")
+                self._retry_at = time.monotonic()
+            else:
+                self._schedule_retry("Speaker didn't respond")
+
     def _tick(self, now: float) -> None:
-        if self.state != "casting" or self._session is None:
+        if self.state != "casting":
             return
         if self._screen is not None and self._screen.level != self._shown_level:
             self._shown_level = self._screen.level
@@ -403,27 +586,27 @@ class Engine:
             log.info("No audio reaching %s: restoring PC sound", self.speaker_name)
             self._healthy_since = 0.0
             self._unmute_pc()
+        if self._connection_lost:
+            self._tick_offline(now)
+            return
+        if self._session is None:
+            return
         if self._retry_at:
             if now >= self._retry_at:
                 self._retry_at = 0.0
-                try:
-                    self._negotiate()
-                    self._applying_from = None
-                except Exception as e:
-                    log.warning("Renegotiation failed: %s", e)
-                    if self._applying_from is not None:
-                        # The device refused the new settings: say so and go back to the old ones.
-                        self._opts, self._applying_from = self._applying_from, None
-                        self._status(f"Couldn't apply the new settings: {e}")
-                        self._retry_at = time.monotonic()
-                    else:
-                        self._schedule_retry("Speaker didn't respond")
+                self._renegotiate()
             return
         # Checked after the retry: a failed renegotiation leaves no sender until the next one.
         if self._sender is None:
             return
+        self._check_stream(now)
+        if self.state == "casting" and now - self._last_device_check >= DEVICE_CHECK_EVERY:
+            self._last_device_check = now
+            self._check_capture_device()
 
-        age = self._sender.seconds_since_progress()
+    def _check_stream(self, now: float) -> None:
+        sound = self._sender.seconds_since_progress()
+        age = sound
         if self._video_sender is not None:
             age = min(age, self._video_sender.seconds_since_progress())   # picture alone keeps it alive
         if age == float("inf"):
@@ -433,17 +616,19 @@ class Engine:
                     self._hint_shown = True
                     self._emit("firewall", show=True)
                 self._schedule_retry(f"Waiting for {self.speaker_name} to accept the stream")
-        elif age > FEEDBACK_LOST_AFTER and not self._connection_lost:
-            # The speaker stopped acknowledging our audio while its control channel is
-            # fine: a network blip, or another sender (another PC, or Chrome) sent it a
-            # new stream. If it happens again right after we reconnected, step back
-            # instead of fighting over the speaker.
+        elif age > FEEDBACK_LOST_AFTER:
+            # The speaker stopped acknowledging our audio. If our receiver app is no longer the one
+            # running, another sender (another PC, or Chrome) took over: step back instead of fighting
+            # over the speaker. If it is, the network failed us, however often that happens.
             self._healthy_since = 0.0
-            if self._last_feedback_loss and now - self._last_feedback_loss < TAKEOVER_WINDOW:
+            if self._session.connected and not self._session.still_ours and self._session.app_running:
                 self._teardown(f"Another device started casting to {self.speaker_name}.", quit_app=False)
                 return
-            self._last_feedback_loss = now
             self._schedule_retry(f"{self.speaker_name} stopped responding")
+        elif (self._video_sender is not None and now - self._stream_started > NO_FEEDBACK_AFTER
+              and sound > SOUND_STALLED_AFTER and self._capture is not None):
+            self._healthy_since = 0.0
+            self._schedule_retry("The sound got stuck")
         elif age < 1.0:
             self._last_audio_ok = now
             if not self._healthy_since:
@@ -456,14 +641,26 @@ class Engine:
                 self._status(self._casting_message())
             elif now - self._healthy_since > STABLE_AFTER:
                 self._retries = 0
+        if now >= self._next_health_log:
+            self._next_health_log = now + HEALTH_LOG_EVERY
+            self._log_health()
 
-        if now - self._last_device_check >= DEVICE_CHECK_EVERY:
-            self._last_device_check = now
-            self._check_capture_device()
+    def _log_health(self) -> None:
+        """One line in the log whenever the last few seconds were not perfect."""
+        st = self.stats()
+        lost = st.get("dropped", 0) + st.get("video_dropped", 0) + st.get("video_held", 0)
+        resent = st.get("retransmits", 0) + st.get("video_retransmits", 0)
+        last_lost, last_resent, _ = self._health
+        self._health = (lost, resent, 0)
+        if lost - last_lost < 3 and resent - last_resent < 50:
+            return
+        log.info("Stream health: %s", " ".join(f"{k}={v:.1f}" if isinstance(v, float) else f"{k}={v}"
+                                               for k, v in st.items()))
 
     def _check_capture_device(self) -> None:
         cap = self._capture
         if cap is None:
+            self._restart_capture("trying the audio device again")
             return
         reason = None
         if not cap.is_alive():
@@ -481,10 +678,12 @@ class Engine:
     def _do_update(self, changes: dict) -> None:
         if self.state != "casting" or self._session is None:
             return
+        if self._no_screen:
+            changes = {**changes, "screen": None}
         old = dict(self._opts)
         new = {**old, **changes}
         old_screen, new_screen = old.get("screen"), new.get("screen")
-        new_stream = (new["bitrate"] != old["bitrate"] or new["delay_ms"] != old["delay_ms"]
+        new_stream = (new["delay_ms"] != old["delay_ms"]
                       or (old_screen is None) != (new_screen is None)
                       or (new_screen is not None and old_screen is not None and any(
                           getattr(new_screen, f) != getattr(old_screen, f) for f in self._STREAM_SCREEN_FIELDS)))
@@ -493,31 +692,43 @@ class Engine:
         self._opts = new
         if new["source"] != old["source"]:
             self._restart_capture("audio device changed")
+        if new["bitrate"] != old["bitrate"] and self._encoder is not None:
+            log.info("Audio bitrate now %d", new["bitrate"])        # Opus carries it: no new stream needed
+            self._encoder = OpusEncoder(new["bitrate"], self._encoder.input_rate)
+            if not new_stream:
+                self._status(self._casting_message())
+        if self.state != "casting":
+            return
         if new_stream:
             log.info("Applying new settings with a new stream")
             self._status("Applying the new settings…")
-            self._applying_from = old
-            self._retry_at = time.monotonic()
+            if self._applying_from is None:             # several changes in a row: go back to what worked
+                self._applying_from = old
+            self._retry_at = time.monotonic() + APPLY_SETTLE
         elif self._screen is not None and new_screen is not None and new_screen != old_screen:
             log.info("Switching the screen on the fly: %s", new_screen)
             self._screen.apply(new_screen)
             self._status(self._casting_message())
 
     def _restart_capture(self, reason: str) -> None:
-        cap = self._capture
-        if cap is None:
-            return
         log.info("Restarting capture: %s", reason)
-        old_rate = cap.rate
         self._unmute_pc()
-        cap.stop()
-        self._capture = None
+        cap, self._capture = self._capture, None
+        if cap is not None:
+            cap.stop()
         try:
             self._start_capture()
         except Exception as e:
-            self._teardown(f"Lost the audio device: {e}", error=True)
+            # Unplugging or switching devices leaves a moment without one: try again shortly.
+            now = time.monotonic()
+            self._capture_lost_at = self._capture_lost_at or now
+            if now - self._capture_lost_at > CAPTURE_GIVE_UP:
+                self._teardown(f"Lost the audio device: {e}", error=True)
+            else:
+                log.info("No audio device yet: %s", e)
             return
-        if self._capture.rate != old_rate:
+        self._capture_lost_at = 0.0
+        if self._encoder is None or self._capture.rate != self._encoder.input_rate:
             self._encoder = OpusEncoder(self._opts["bitrate"], self._capture.rate)
         if self._healthy_since and self._opts.get("silence_pc"):
             self._mute_pc()
@@ -530,21 +741,33 @@ class Engine:
                 self._emit("volume", level=data["level"])
         elif kind == "app_closed":
             app = data.get("app")
-            msg = (f"{app} took over {self.speaker_name}."
-                   if app and app.lower() not in ("backdrop", "") else
-                   f"Casting was stopped on {self.speaker_name}.")
-            self._teardown(msg, quit_app=False)
+            if app and app.lower() != "backdrop":
+                self._teardown(f"{app} took over {self.speaker_name}.", quit_app=False)
+            elif self._receiver_failed():
+                self._schedule_retry(f"{self.speaker_name} closed the stream")
+            else:
+                self._teardown(f"Casting was stopped on {self.speaker_name}.", quit_app=False)
         elif kind == "taken_over":
             self._teardown(f"Another device started casting to {self.speaker_name}.", quit_app=False)
         elif kind == "connection":
             status = data.get("status")
             log.info("Speaker connection: %s", status)
             if status in ("LOST", "DISCONNECTED", "FAILED"):
-                self._connection_lost = True
-                self._status(f"Lost connection to {self.speaker_name} - reconnecting…")
-            elif status == "CONNECTED" and self._connection_lost:
-                self._connection_lost = False
-                self._schedule_retry("Connection restored")
+                self._go_offline()
+            elif status == "CONNECTED":
+                self._back_online()
+
+    def _receiver_failed(self) -> bool:
+        """The receiver app closed. Because it lost us (it gives up on a silent sender), or because
+        someone pressed stop on the device? If the stream was running fine, it was a person."""
+        if self._connection_lost or self._retry_at or self._sender is None:
+            return True
+        if self._codec == "h264" and time.monotonic() - self._stream_started < CODEC_CRASH_WINDOW:
+            log.info("The receiver closed right after an H.264 stream started: using VP8")
+            self._opts = {**self._opts, "screen": replace(self._opts["screen"], codec="vp8")}
+            return True
+        ages = [s.seconds_since_progress() for s in (self._sender, self._video_sender) if s is not None]
+        return min(ages) > 1.5
 
     def _do_volume(self) -> None:
         level, self._pending_volume = self._pending_volume, None
@@ -606,6 +829,7 @@ class Engine:
             sess.stop(quit_app=quit_app)
         self._encoder = None
         self._clock = None
+        self._power.release()
         self.levels.clear()
         while not self._pcm.empty():
             try:

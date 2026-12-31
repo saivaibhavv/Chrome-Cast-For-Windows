@@ -41,15 +41,15 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 
 ## Features
 
-- **Show your screen on a TV or set-top box**, with sound and in sync. Mirror your main screen or just one window (pick it from a picture grid, like Alt+Tab), choose the resolution (Auto up to 4K), how it fits the TV (fit, fill or stretch) and an edge margin for devices that cut off the edges. *Adapt to my network* lowers the quality by itself when Wi-Fi struggles. Advanced settings cover frame rate up to 60, bitrate up to 60 Mbit/s and VP8 or H.264. Everything can be changed while casting. Speakers just get the sound.
+- **Show your screen on a TV or set-top box**, with sound and in sync. Mirror your main screen or just one window (pick it from a picture grid, like Alt+Tab), choose the resolution (Auto matches your PC's screen; up to 4K), how it fits the TV (fit, fill or stretch) and an edge margin for devices that cut off the edges. *Adapt to my network* lowers the quality by itself when Wi-Fi struggles. Advanced settings cover frame rate up to 60, bitrate up to 60 Mbit/s and VP8 or H.264. Everything can be changed while casting. Speakers just get the sound.
 - **All system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
 - **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
 - **Real output-level meter**, speaker volume, and an option to **mute the PC while casting** so you don't hear an echo.
 - **System tray controls.** Start/stop, switch speaker, change volume and toggle options without opening the window. The icon is shown on the taskbar on first run.
 - **Start with Windows.** Opens quietly in the tray at sign-in and can start casting to your speaker automatically.
 - **Finds speakers automatically:** Google Nest / Home speakers, Chromecast, Cast-enabled TVs and soundbars, and speaker groups.
-- **Recovers by itself.** Reconnects after Wi-Fi drops, follows you when you switch audio devices, and steps aside when another device starts casting.
-- **Modern, resizable window** with dark and light themes that follow Windows, and a two-column layout when wide.
+- **Recovers by itself.** Reconnects after Wi-Fi drops, sleep and speaker restarts (it keeps trying for 10 minutes), follows you when you switch audio devices, and steps aside when another device starts casting.
+- **Modern, resizable window** in light or dark, or following Windows, with a two-column layout when wide.
 - **Adjustable** Opus quality (64–256 kbps) and playout delay (0.1 / 0.2 / 0.4 s).
 - **Updates itself.** The installed and portable apps look for new versions on GitHub, download the right file for your PC, check it against the release's SHA-256 and install it quietly: when the app sits in the tray and isn't casting, or when you close it. A banner offers *Restart to update* if you'd rather do it now. Turn it off under Settings › General › *Keep up to date*.
 - **Native x64 and ARM64 builds**, as an installer, an MSI or a portable exe.
@@ -70,7 +70,8 @@ The first time it runs, Windows Firewall may ask for permission. Click **Allow**
 | **Quality** | Opus bitrate. 192 kbps is transparent for music; use 64 kbps on weak Wi-Fi. |
 | **Delay** | How much audio the speaker buffers. 0.2 s suits most networks; use 0.4 s if you hear dropouts, or 0.1 s on strong Wi-Fi. |
 | **Mute this PC while casting** | Silences the PC's own speakers. The speaker still gets full-volume audio. |
-| **Start casting when the app opens** | Reconnects to your last speaker automatically. |
+| **Theme** | System (follows Windows), Light or Dark. Switches straight away. |
+| **Cast when the app opens** | Reconnects to your last speaker automatically, waiting up to 10 minutes for it to appear. |
 | **Open when Windows starts** | Starts minimized to the tray when you sign in. |
 
 ## Why not just use Chrome's "Cast tab" or "Cast desktop"?
@@ -137,16 +138,19 @@ WASAPI loopback ─► Opus (10 ms frames) ─► AES-128-CTR ─► Cast RTP ov
 1. **Capture**: WASAPI loopback (via COM, no native dependencies) records the chosen output device's mix. A silent keep-alive render stream keeps packets flowing through silence.
 2. **Session**: on the Cast control channel (TLS, port 8009) the app launches Google's *Chrome Audio Mirroring* receiver (`85CDB22F`) and sends an `OFFER` on `urn:x-cast:com.google.cast.webrtc` for one Opus stream (SSRC, AES key and IV mask, target delay). The speaker `ANSWER`s with a UDP port.
 3. **Streaming**: each 10 ms Opus frame is encrypted and sent as Cast RTP. RTCP sender reports keep the clocks in sync, NACKed packets are re-sent, and frames that would arrive too late are dropped.
-4. **Recovery**: if the speaker stops acknowledging audio, the app starts a fresh receiver session. Streams always come from the same local UDP port, because the receiver stays bound to the last sender's address for ~15 s.
+4. **Screen** (optional): Windows' desktop duplication captures the display on the GPU, and it is encoded to VP8 or H.264 at a steady rate. Audio and video share one paced sender, sound first, so a big picture can't flood the Wi-Fi. The bitrate drops when packets get lost and climbs back when the link is steady.
+5. **Recovery**: if the speaker stops acknowledging audio, the app starts a fresh receiver session; if the control connection is down, it waits for that first. Streams always come from the same local UDP port, because the receiver stays bound to the last sender's address for ~15 s.
 
 The wire formats follow Google's open-source reference implementation, [Open Screen](https://chromium.googlesource.com/openscreen/+/refs/heads/main/cast/streaming/).
 
 | Module | Purpose |
 |---|---|
-| [`streaming.py`](chromecast_audio/streaming.py) | Cast Streaming: OFFER/ANSWER, Opus, AES-CTR, RTP packetizer, RTCP |
+| [`streaming.py`](chromecast_audio/streaming.py) | Cast Streaming: OFFER/ANSWER, Opus, AES-CTR, paced RTP sender, RTCP |
 | [`capture.py`](chromecast_audio/capture.py) | WASAPI loopback capture through COM |
 | [`caster.py`](chromecast_audio/caster.py) | Speaker discovery (mDNS) and the mirroring session |
+| [`screen.py`](chromecast_audio/screen.py), [`dxgi.py`](chromecast_audio/dxgi.py) | Screen capture, video encoding, quality that adapts to the network |
 | [`engine.py`](chromecast_audio/engine.py) | Start/stop, reconnects, device changes, PC mute |
+| [`power.py`](chromecast_audio/power.py) | Keeps the PC awake and on time while casting |
 | [`gui.py`](chromecast_audio/gui.py) | Window and system tray (Qt / PySide6) |
 | [`ui/theme.py`](chromecast_audio/ui/theme.py), [`ui/widgets.py`](chromecast_audio/ui/widgets.py) | Design tokens and custom animated controls |
 

@@ -1,5 +1,7 @@
 """Screen sizing, layout, sources, adaptive quality and the video encoders (no network needed)."""
 
+import time
+
 import av
 import numpy as np
 import pytest
@@ -154,36 +156,80 @@ def test_fit_bars_are_black_and_fill_has_none():
 
 # ------------------------------------------------------------------- adapt
 def run(adapter, ticks, **kw):
-    changes = [adapter.update(kw.get("dropped", 0), kw.get("resent", 0), kw.get("backlog", 0))
-               for _ in range(ticks)]
+    changes = [adapter.update(**{"lost": adapter._last_lost, **kw}) for _ in range(ticks)]
     return [c for c in changes if c is not None]
 
 
 def test_adapter_steps_down_after_sustained_trouble_only():
     a = Adapter(fps=30)
     assert run(a, 5) == [] and a.level == 0                                  # calm: no change
-    assert a.update(1, 0, 0) is None                                         # one bad second is tolerated
-    assert a.update(1, 0, 0) is None                                         # (no new drops: calm again)
-    assert a.update(2, 0, 0) is None and a.update(3, 0, 0) == 1              # drops in a row: step down
-    assert a.level == 1
+    assert a.update(1) is None                                               # one bad second is tolerated
+    assert a.update(1) is None                                               # (nothing new lost: calm again)
+    assert a.update(2) is None and a.update(3) == 1                          # losses in a row: step down
 
 
-def test_adapter_reacts_to_backlog_and_resends():
-    a = Adapter(fps=30)
-    assert run(a, ADAPT_BAD_TICKS, backlog=20) == [1]                        # 20 frames unacknowledged
-    b = Adapter(fps=30)
-    assert [b.update(0, n * 20, 0) for n in range(1, ADAPT_BAD_TICKS + 2)][ADAPT_BAD_TICKS - 1] == 1
+def test_adapter_reacts_at_once_when_much_is_lost():
+    assert Adapter(fps=30).update(lost=15) == 1
+
+
+def test_adapter_reacts_to_backlog_resends_and_a_slow_pc():
+    assert run(Adapter(30), ADAPT_BAD_TICKS, backlog=0.8) == [1]
+    assert run(Adapter(30), ADAPT_BAD_TICKS, encoder_load=1.2) == [1]
+    a = Adapter(30)
+    assert [a.update(0, resent=n * 60, sent=n * 500) for n in (1, 2)] == [None, 1]
+    b = Adapter(30)
+    assert [b.update(0, resent=n * 10, sent=n * 500) for n in range(1, 9)] == [None] * 8     # 2%: normal
 
 
 def test_adapter_stops_at_the_bottom_and_recovers_when_calm():
     a = Adapter(fps=30)
     for n in range(1, 60):
-        a.update(n, 0, 0)                                                    # constant drops
+        a.update(n)                                                          # constant losses
     assert a.level == len(ADAPT_LADDER) - 1
     run(a, ADAPT_GOOD_TICKS)
     assert a.level == len(ADAPT_LADDER) - 2                                  # one step up per calm spell
     run(a, ADAPT_GOOD_TICKS * 10)
     assert a.level == 0
+
+
+def test_adapter_stops_swinging_between_two_levels():
+    """A network that only carries level 1: every step back up to 0 fails again."""
+    a, lost, ups = Adapter(fps=30), 0, []
+    for second in range(1200):
+        lost += 20 if a.level == 0 else 0
+        before = a.level
+        if a.update(lost) is not None and a.level < before:
+            ups.append(second)
+    waits = [y - x for x, y in zip(ups, ups[1:], strict=False)]
+    assert len(ups) <= 8, f"still swinging: {len(ups)} tries in 20 minutes"
+    assert waits == sorted(waits) and waits[-1] >= 200
+
+
+def test_pacer_keeps_every_frame_of_an_uneven_30_fps_capture():
+    """Captured frames come 20 to 47 ms apart. Dropping the early ones cost a third of them."""
+    import random
+
+    rng, pacer = random.Random(1), sc.FramePacer()
+    times = [i / 30 + rng.uniform(-0.013, 0.013) for i in range(300)]
+    assert sum(pacer.wants(100 + t, 30) for t in times) >= 295
+    half = sc.FramePacer()
+    assert 140 <= sum(half.wants(100 + t, 15) for t in times) <= 160          # a lowered frame rate
+
+
+def test_auto_never_enlarges_the_pc_screen(monkeypatch):
+    for screen, expected in (((1366, 768), 768), ((1920, 1080), 1080), ((3840, 2160), 1080), ((640, 400), 480)):
+        monkeypatch.setattr(sc, "primary_screen_size", lambda screen=screen: screen)
+        assert sc.auto_height() == expected
+
+
+def test_vp8_key_frames_stay_small():
+    """A 460 KB key frame at 4 Mbit/s took a second to send: the picture froze at every one."""
+    rng = np.random.default_rng(1)
+    noise = np.repeat(np.repeat(rng.integers(0, 255, (128, 228, 4), np.uint8), 6, 0), 6, 1)[:768, :1366]
+    frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(noise), format="bgra")
+    enc = VideoEncoder("vp8", 1366, 768, fps=30, bitrate=4_000_000)
+    data, key = enc.encode(frame, pts=0, force_key=False)[0]
+    assert key and len(data) < 200_000
 
 
 # ----------------------------------------------------------------- sources
@@ -214,7 +260,22 @@ def test_extreme_choices_are_offered():
 
 class FakeSender:
     wants_keyframe = False
-    frames_dropped = retransmits = last_frame_id = checkpoint = 0
+    frames_dropped = retransmits = packets_sent = 0
+    target_delay = 0.4
+
+    def __init__(self):
+        self.sent = []
+        self.busy = False
+
+    def backlog(self):
+        return 0.0
+
+    def congested(self, _rtp_ts):
+        return self.busy
+
+    def send_frame(self, data, rtp_ts, captured_at, key=True):
+        self.sent.append((rtp_ts, key))
+        return True
 
 
 def test_apply_switches_source_fit_margin_and_adapt_without_a_new_stream():
@@ -278,3 +339,47 @@ def test_window_frames_stop_when_the_window_closes(monkeypatch):
     m = _window_mirror(monkeypatch, _FakeUser32(alive=False), b"\x01" * 32, None)
     with pytest.raises(RuntimeError):
         next(m._window_frames(1234))
+
+
+def test_the_last_picture_is_repeated_while_the_capture_is_interrupted():
+    """A UAC prompt or display change stops the capture; the receiver must not think the cast ended."""
+    sender = FakeSender()
+    mirror = sc.ScreenMirror(sender, "vp8", 320, 180, 30, 1_000_000, sc.ScreenOptions())
+    mirror._capture_loop = lambda: mirror._put_latest((bgra_frame(320, 180, 50), time.perf_counter()))
+    mirror.start()
+    time.sleep(0.9)
+    mirror.stop()
+    assert len(sender.sent) >= 3 and sender.sent[0][1]
+    stamps = [ts for ts, _ in sender.sent]
+    assert stamps == sorted(set(stamps))
+
+
+def test_nothing_is_encoded_while_the_network_is_behind():
+    sender = FakeSender()
+    sender.busy = True
+    mirror = sc.ScreenMirror(sender, "vp8", 320, 180, 30, 1_000_000, sc.ScreenOptions(adapt=False))
+    mirror._capture_loop = lambda: mirror._put_latest((bgra_frame(320, 180, 50), time.perf_counter()))
+    mirror.start()
+    time.sleep(0.3)
+    mirror.stop()
+    assert not sender.sent and mirror.frames_held >= 1 and mirror.frames_encoded == 0
+
+
+def test_gpu_capture_failure_falls_back_to_gdi(monkeypatch):
+    class Container:
+        closed = False
+
+        def decode(self, video):
+            yield "gdi frame"
+
+        def close(self):
+            self.closed = True
+
+    container = Container()
+    monkeypatch.setattr(sc, "output_index", lambda _device: 0)
+    monkeypatch.setattr(sc, "gpu_capture_graph", lambda *_a: (_ for _ in ()).throw(OSError("no duplication")))
+    monkeypatch.setattr(sc.av, "open", lambda *_a, **_k: container)
+    frames = sc.ScreenMirror(FakeSender(), "vp8", 320, 180)._desktop_frames()
+    assert next(frames) == "gdi frame"
+    frames.close()
+    assert container.closed
