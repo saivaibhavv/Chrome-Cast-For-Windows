@@ -953,6 +953,7 @@ class MainWindow(QWidget):
         self.activateWindow()
         if was_hidden:
             self.fade_in()
+        self._auto_check(updates.CHECK_ON_OPEN)
 
     def fade_in(self) -> None:
         self.setWindowOpacity(0.0)
@@ -977,18 +978,19 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------------ updates
     def start_update_checks(self) -> None:
         """Look for a new version shortly after start, then every half hour (a check only runs when due)."""
-        QTimer.singleShot(20_000, self._auto_check)
+        QTimer.singleShot(5_000, lambda: self._auto_check(updates.CHECK_ON_OPEN))
         self.update_timer = QTimer(self)
         self.update_timer.setInterval(30 * 60 * 1000)
         self.update_timer.timeout.connect(self._auto_check)
         self.update_timer.start()
 
-    def _auto_check(self) -> None:
-        if self.quitting or os.environ.get("CHROMECAST_AUDIO_NO_UPDATE") or not self.update_switch.isChecked():
+    def _auto_check(self, older_than: float = updates.CHECK_EVERY) -> None:
+        """Look for a new version if the last look was ``older_than`` seconds ago."""
+        if self.quitting or self.updater.busy or os.environ.get("CHROMECAST_AUDIO_NO_UPDATE") or not self.update_switch.isChecked():
             return
         if self.updater.ready:
             self._install_quietly()
-        elif time.time() - self.settings["update_checked"] >= updates.CHECK_EVERY:
+        elif time.time() - self.settings["update_checked"] >= older_than:
             self.manual_check = False
             self.updater.check(download=True)
 
