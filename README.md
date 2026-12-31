@@ -68,7 +68,7 @@ The first time it runs, Windows Firewall may ask for permission. Click **Allow**
 |---|---|
 | **Play from** | Which Windows output to capture. *Windows default* follows your default device, even if you switch it while casting. |
 | **Quality** | Opus bitrate. 192 kbps is transparent for music; use 64 kbps on weak Wi-Fi. |
-| **Delay** | How much audio the speaker buffers. 0.2 s suits most networks; use 0.4 s if you hear dropouts, or 0.1 s on strong Wi-Fi. |
+| **Delay** | How much audio the speaker buffers. 0.2 s suits most networks; use 0.4 s if you hear dropouts, or 0.1 s on strong Wi-Fi. With your screen shown it is at least 0.3 s. |
 | **Mute this PC while casting** | Silences the PC's own speakers. The speaker still gets full-volume audio. |
 | **Theme** | System (follows Windows), Light or Dark. Switches straight away. |
 | **Cast when the app opens** | Reconnects to your last speaker automatically, waiting up to 10 minutes for it to appear. |

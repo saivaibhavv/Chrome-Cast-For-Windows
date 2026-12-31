@@ -5,7 +5,7 @@ zeroconf==0.154.0
 av==19.0.2
 cryptography==51.0.1
 numpy==2.5.5
-comtypes==1.5.0
+comtypes==1.5.1
 pycaw==20260927
 PySide6-Essentials==6.12.1
 qtawesome==1.4.2

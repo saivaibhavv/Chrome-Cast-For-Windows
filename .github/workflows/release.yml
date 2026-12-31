@@ -27,6 +27,7 @@ jobs:
           - arch: arm64
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -52,6 +53,28 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Venv .venv -WorkDir "${{ runner.temp }}/build" -NoInstallers
 
+      # A build can succeed and still miss a module: the packaged app has to run before it is published.
+      - name: Start the built app
+        shell: pwsh
+        env:
+          CHROMECAST_AUDIO_HOME: ${{ runner.temp }}/home
+          CHROMECAST_AUDIO_NO_UPDATE: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $exes = "${{ runner.temp }}/build/app-${{ matrix.arch }}/Chromecast Audio/Chromecast Audio.exe",
+                  (Get-Item dist/*-portable.exe).FullName
+          foreach ($exe in $exes) {
+            $p = Start-Process $exe "--list-screens" -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$exe did not finish" }
+            if ($p.ExitCode -ne 0) { throw "$exe failed with $($p.ExitCode)" }
+          }
+          $window = Start-Process $exes[0] "--tray" -PassThru
+          if ($window.WaitForExit(15000)) { throw "The window closed by itself with $($window.ExitCode)" }
+          $window.Kill()
+          $log = Get-Content "$env:CHROMECAST_AUDIO_HOME/app.log"
+          $log
+          if ($log -match "Traceback") { throw "Errors in the log" }
+
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.arch }}
@@ -68,6 +91,7 @@ jobs:
     name: Installers (exe + msi)
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -105,7 +129,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1 (pinned: it may write releases)
         with:
           files: dist/*
           generate_release_notes: true

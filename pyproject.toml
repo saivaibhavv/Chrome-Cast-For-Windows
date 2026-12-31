@@ -47,7 +47,12 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["chromecast_audio"]
+packages = ["chromecast_audio", "chromecast_audio.ui", "chromecast_audio.assets", "chromecast_audio.assets.fonts"]
+package-dir = { "chromecast_audio" = "chromecast_audio", "chromecast_audio.assets" = "assets" }
+
+[tool.setuptools.package-data]
+"chromecast_audio.assets" = ["*.ico", "*.png"]
+"chromecast_audio.assets.fonts" = ["*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "chromecast_audio.__version__" }

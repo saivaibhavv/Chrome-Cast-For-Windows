@@ -82,17 +82,21 @@ def _run_com(fn):
     t.join(10)
     if "error" in result:
         raise result["error"]
-    return result.get("value")
+    if "value" not in result:
+        raise TimeoutError("Windows audio didn't answer")
+    return result["value"]
 
 
 def _endpoint(device_name: str):
+    """Volume control of the named device (None if it isn't connected), or of the default one for ""."""
     from pycaw.pycaw import AudioUtilities
 
-    if device_name:
-        for dev in AudioUtilities.GetAllDevices(data_flow=E_RENDER, device_state=DEVICE_STATE_ACTIVE):
-            if dev is not None and dev.FriendlyName == device_name:
-                return dev.EndpointVolume
-    return AudioUtilities.GetSpeakers().EndpointVolume
+    if not device_name:
+        return AudioUtilities.GetSpeakers().EndpointVolume
+    for dev in AudioUtilities.GetAllDevices(data_flow=E_RENDER, device_state=DEVICE_STATE_ACTIVE):
+        if dev is not None and dev.FriendlyName == device_name:
+            return dev.EndpointVolume
+    return None
 
 
 def default_output_name() -> str:
@@ -115,7 +119,7 @@ def mute(device_name: str) -> bool:
 
     def do():
         ev = _endpoint(device_name)
-        if ev.GetMute():
+        if ev is None or ev.GetMute():
             return False
         ev.SetMute(1, None)
         return True
@@ -129,12 +133,21 @@ def mute(device_name: str) -> bool:
         return False
 
 
-def unmute(device_name: str) -> None:
+def unmute(device_name: str) -> bool:
+    """False if it could not be done now: Windows keeps the mute of an unplugged device, so try again later."""
+
     def do():
-        _endpoint(device_name).SetMute(0, None)
+        ev = _endpoint(device_name)
+        if ev is None:
+            return False
+        ev.SetMute(0, None)
+        return True
 
     try:
-        _run_com(do)
-        log.info("Unmuted PC output %r", device_name)
+        done = bool(_run_com(do))
     except Exception as e:
         log.warning("Could not unmute %r: %s", device_name, e)
+        return False
+    if done:
+        log.info("Unmuted PC output %r", device_name)
+    return done

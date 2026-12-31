@@ -709,6 +709,9 @@ class MainWindow(QWidget):
     def _update_speakers(self) -> None:
         keep = self.selected_uuid
         found = self.engine.speakers()
+        active = self.selected_speaker()
+        if self.state != "idle" and active and all(s.uuid != active.uuid for s in found):
+            found = [*found, active]                        # gone from the network for now: still the one we cast to
         if found and found == self.speakers and self.speaker_box.count() == len(found):
             self._auto_cast()                               # devices announce themselves all the time: nothing new
             return
@@ -845,6 +848,8 @@ class MainWindow(QWidget):
             self.banner_fold.set_open(on, animate=self.isVisible())
 
     def _refresh(self) -> None:
+        if self.state != "idle":
+            return
         self.refresh_btn.spin()
         self._set_status("Searching for speakers…", "ph.magnifying-glass")
         self._load_sources()
@@ -889,6 +894,10 @@ class MainWindow(QWidget):
         for switch in (self.screen_switch, self.adapt_switch, self.limits_switch):
             switch.toggled.connect(lambda _on: self._queue_apply())
         self.delay_seg.changed.connect(lambda _i: self._queue_apply())
+        # Saved when chosen, casting or not (`activated`: filling the list again is not a choice)
+        self.quality_box.currentIndexChanged.connect(lambda i: self.settings.update(bitrate=self.bitrate_keys[i]))
+        self.delay_seg.changed.connect(lambda i: self.settings.update(delay_ms=self.delay_keys[i]))
+        self.source_box.activated.connect(lambda i: self.settings.update(source=self.sources[i]))
 
     def _queue_apply(self) -> None:
         if self.state == "casting":
@@ -1006,7 +1015,7 @@ class MainWindow(QWidget):
             return
         if self.updater.ready:
             self._install_quietly()
-        elif time.time() - self.settings["update_checked"] >= older_than:
+        elif abs(time.time() - self.settings["update_checked"]) >= older_than:      # abs: the clock may have been wrong
             self.manual_check = False
             self.updater.check(download=True)
 
@@ -1344,7 +1353,9 @@ class TrayIcon(QSystemTrayIcon):
             grp.addAction(act)
             sm.addAction(act)
         sm.addSeparator()
-        sm.addAction(icon("ph.arrows-clockwise"), "Search again").triggered.connect(w._refresh)
+        again = sm.addAction(icon("ph.arrows-clockwise"), "Search again")
+        again.triggered.connect(w._refresh)
+        again.setEnabled(w.state == "idle")
 
         vm = m.addMenu(icon("ph.speaker-low"), "Volume")
         vm.setEnabled(w.state == "casting")

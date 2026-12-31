@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.3] - 2027-01-01
+
+### Fixed
+- Headphones or speakers unplugged while *Mute this PC while casting* had them muted stayed silent, and another
+  device was unmuted instead. They are now unmuted as soon as they are back.
+- When the speaker drops off the network for a while, the app no longer shows another speaker's name.
+- Quality, delay and *Play from* are remembered when you change them while casting, not only when casting starts.
+- *Search again* in the tray menu no longer replaces the status while casting.
+- A damaged settings file or a wrong PC clock can't break the start or the update checks.
+- On the command line, a cast that fails ends with an error code, and impossible values are refused.
+- Installing from source with `pip install .` gives a complete app.
+
 ## [1.6.2] - 2027-01-01
 
 ### Fixed
@@ -184,7 +196,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.2...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.3...HEAD
+[1.6.3]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.3
 [1.6.2]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.2
 [1.6.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.1
 [1.6.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.0

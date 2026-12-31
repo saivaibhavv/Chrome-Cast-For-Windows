@@ -209,7 +209,7 @@ class LoopbackCapture:
             from pycaw.pycaw import AudioUtilities
 
             dev = AudioUtilities.GetSpeakers()
-        self.device_name = dev.FriendlyName or "Default output"
+        self.device_name = dev.FriendlyName or ""
         return dev
 
     @staticmethod
