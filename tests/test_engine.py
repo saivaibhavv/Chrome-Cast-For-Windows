@@ -268,8 +268,10 @@ def test_a_stream_that_never_starts_is_only_blamed_on_the_picture_if_the_device_
     eng._sender.age = eng._video_sender.age = float("inf")
     eng._sender.seconds_since_feedback = lambda: 0.1 if answers else float("inf")
     eng._stream_started = time.monotonic() - 6
-    eng._check_stream(time.monotonic())
-    assert eng._retry_at and eng._play_safe == eng._no_h264 == answers
+    for _ in range(2):                                       # the second try is judged the same way
+        eng._retry_at = 0.0
+        eng._check_stream(time.monotonic())
+        assert eng._retry_at and eng._play_safe == eng._no_h264 == answers
 
 
 def test_a_lasting_change_of_the_windows_resolution_changes_the_picture_size(tmp_path, monkeypatch, pc):

@@ -710,12 +710,12 @@ class Engine:
             age = min(age, self._video_sender.seconds_since_progress())   # picture alone keeps it alive
         if age == float("inf"):
             if now - self._stream_started > NO_FEEDBACK_AFTER:
-                if self._sender.seconds_since_feedback() == float("inf") and not self._hint_shown:
+                if self._sender.seconds_since_feedback() < float("inf"):
+                    self._picture_trouble()      # it answers, but plays nothing
+                elif not self._hint_shown:
                     # Not a single RTCP packet came back: most likely blocked by a firewall.
                     self._hint_shown = True
                     self._emit("firewall", show=True)
-                else:                            # it answers, but plays nothing
-                    self._picture_trouble()
                 self._schedule_retry(f"Waiting for {self.speaker_name} to accept the stream")
         elif age > FEEDBACK_LOST_AFTER:
             # The speaker stopped acknowledging our audio. If our receiver app is no longer the one
