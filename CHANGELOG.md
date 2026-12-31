@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.4] - 2027-01-01
+
+### Fixed
+- Pressing *Cancel* right after *Start casting* no longer shows an error, and a speaker that can't be reached is
+  reported as such.
+
 ## [1.6.3] - 2027-01-01
 
 ### Fixed
@@ -196,7 +202,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.3...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.4...HEAD
+[1.6.4]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.4
 [1.6.3]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.3
 [1.6.2]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.2
 [1.6.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.1

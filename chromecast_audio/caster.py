@@ -140,11 +140,13 @@ class Discovery:
                 cast.wait(timeout=0.2)
             except pychromecast.error.RequestTimeout:
                 pass                                 # not yet: check whether we are still wanted
+        # Not cast.disconnect(): it also waits for the connection's thread, which raises an error of its own if that
+        # is still busy, or was never started.
         if cancelled():
-            cast.disconnect(timeout=0)
+            cast.socket_client.disconnect()
             raise Cancelled
         if cast.status is None or not cast.socket_client.is_connected:
-            cast.disconnect(timeout=0)
+            cast.socket_client.disconnect()
             raise TimeoutError(f"Could not connect to {cast_info.friendly_name}")
         return cast
 

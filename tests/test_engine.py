@@ -692,3 +692,32 @@ def test_a_device_plugged_in_again_while_casting_is_ours_to_unmute(tmp_path, mon
     assert pc.muted and eng._muted_device == DEVICE, "it stays muted while casting"
     eng._unmute_pc()
     assert not pc.muted and eng.settings["pc_muted_away"] == []
+
+
+@pytest.mark.parametrize("cancelled, error", [(True, "Cancelled"), (False, "TimeoutError")])
+def test_giving_up_on_a_connection_reports_the_real_reason(monkeypatch, cancelled, error):
+    """Seen in a log: Cancel right after Start gave "cannot join thread before it is started"."""
+    from uuid import uuid4
+
+    import pychromecast
+    from pychromecast.models import CastInfo
+
+    from chromecast_audio.caster import Discovery
+
+    uuid = uuid4()
+    info = CastInfo(set(), uuid, "m", "Office", "192.0.2.1", 8009, "audio", "maker")
+    made = []
+
+    def connect(*a, **k):
+        cast = pychromecast.Chromecast(info, tries=1, timeout=1, retry_wait=1, zconf=None)
+        monkeypatch.setattr(cast.socket_client, "run", lambda: cast.socket_client.stop.wait(5))    # no network
+        made.append(cast)
+        return cast
+
+    monkeypatch.setattr(pychromecast, "get_chromecast_from_cast_info", connect)
+    discovery = Discovery()
+    monkeypatch.setattr(discovery, "_cast_infos", lambda: {uuid: info})
+    with pytest.raises(Exception) as raised:
+        discovery.connect(str(uuid), timeout=0.3, cancelled=lambda: cancelled)
+    assert type(raised.value).__name__ == error and "join" not in str(raised.value)
+    assert made[0].socket_client.stop.is_set()
