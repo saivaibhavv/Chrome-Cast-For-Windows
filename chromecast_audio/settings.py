@@ -34,6 +34,7 @@ DEFAULTS: dict[str, Any] = {
     "update_checked": 0.0,     # when we last asked GitHub (epoch seconds)
     "window_geometry": None,   # last window size/position (Qt saveGeometry, base64)
     "pc_muted_device": None,   # device name we muted; restored on next launch after a crash
+    "pc_muted_away": [],       # devices unplugged while we had them muted; unmuted when they are back
 }
 
 
@@ -45,6 +46,18 @@ def data_dir() -> str:
     return path
 
 
+def _usable(key: str, value: Any) -> bool:
+    """Whether a value from the file has the type the app expects (the file may be damaged, or edited by hand)."""
+    default = DEFAULTS[key]
+    if default is None:
+        return value is None or isinstance(value, str)
+    if isinstance(default, float):
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if isinstance(default, list):
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    return type(value) is type(default)
+
+
 class Settings:
     def __init__(self, path: str | None = None):
         self.path = path or os.path.join(data_dir(), "settings.json")
@@ -54,7 +67,7 @@ class Settings:
             with open(self.path, encoding="utf-8") as f:
                 loaded = json.load(f)
             if isinstance(loaded, dict):
-                self._data.update({k: v for k, v in loaded.items() if k in DEFAULTS})
+                self._data.update({k: v for k, v in loaded.items() if k in DEFAULTS and _usable(k, v)})
         except (OSError, ValueError):
             pass
 

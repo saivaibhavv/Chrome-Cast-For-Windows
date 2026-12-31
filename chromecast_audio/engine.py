@@ -73,6 +73,7 @@ OFFLINE_GIVE_UP = 600.0         # keep trying to reach a speaker that dropped of
 RECONNECT_EVERY = 12.0          # ...with a fresh connection this often
 SLEEP_GAP = 5.0                 # the control loop standing still for this long means the PC was asleep
 CODEC_CRASH_WINDOW = 15.0       # a receiver closing this soon after an H.264 stream starts can't play it
+UNMUTE_AWAY_EVERY = 10.0        # look this often whether a device unplugged while muted is back
 CAPTURE_GIVE_UP = 20.0          # seconds without any usable audio device before giving up
 WAIT_FOR_PICTURE = 2.0          # the sound starts with the first picture, or alone after this long
 SOUND_WINDOW = 8                # seconds over which the sound's losses are judged...
@@ -127,6 +128,7 @@ class Engine:
         self._opts: dict = {}
         self._muted_device: str | None = None
         self._mute_claim = pc_volume.MuteClaim(settings.path)
+        self._next_unmute = 0.0
         self._pending_volume: float | None = None
         self._power = CastingPower()
         self._searching = False          # discovery has been started
@@ -258,8 +260,7 @@ class Engine:
         # A copy that is still running (the window, while casting) keeps its mute.
         if dev is not None and not self._mute_claim.held():
             log.info("Restoring PC mute left over from last run: %r", dev)
-            pc_volume.unmute(dev)
-            self.settings.update(pc_muted_device=None)
+            self._unmute_or_remember(dev)
 
     def _casting_message(self) -> str:
         if self._screen is not None:
@@ -312,6 +313,7 @@ class Engine:
                     last_tick = now
                     self._tick(now)
                     self._tick_search(now)
+                    self._unmute_returned(now)
             except Exception:
                 log.exception("Engine error")
                 if self.state != "idle":
@@ -921,18 +923,37 @@ class Engine:
         if self._muted_device is not None or self._capture is None:
             return
         name = self._capture.device_name
-        if pc_volume.mute(name):
+        away = self.settings["pc_muted_away"]
+        if pc_volume.mute(name) or name in away:            # still muted from before it was unplugged: ours too
             self._muted_device = name
             self._mute_claim.hold()
-            self.settings.update(pc_muted_device=name)
+            self.settings.update(pc_muted_device=name, pc_muted_away=[d for d in away if d != name])
 
     def _unmute_pc(self) -> None:
         if self._muted_device is None:
             return
-        pc_volume.unmute(self._muted_device)
-        self._muted_device = None
-        self.settings.update(pc_muted_device=None)
+        device, self._muted_device = self._muted_device, None
+        self._unmute_or_remember(device)
         self._mute_claim.release()
+
+    def _unmute_or_remember(self, device: str) -> None:
+        away = [d for d in self.settings["pc_muted_away"] if d != device]
+        if not pc_volume.unmute(device):
+            log.info("%r isn't connected: it is unmuted when it is back", device)
+            away.append(device)
+        self.settings.update(pc_muted_device=None, pc_muted_away=away)
+
+    def _unmute_returned(self, now: float) -> None:
+        """Headphones unplugged while muted would otherwise stay silent for good."""
+        away = self.settings["pc_muted_away"]
+        if not away or now < self._next_unmute:
+            return
+        self._next_unmute = now + UNMUTE_AWAY_EVERY
+        if self._muted_device is None and self._mute_claim.held():
+            return                                          # another copy is casting: it may be muting that one
+        left = [d for d in away if d == self._muted_device or not pc_volume.unmute(d)]
+        if left != away:
+            self.settings.update(pc_muted_away=left)
 
     def _teardown(self, message: str, error: bool = False, quit_app: bool = True) -> None:
         self._unmute_pc()

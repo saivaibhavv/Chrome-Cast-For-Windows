@@ -460,3 +460,53 @@ def test_opening_the_window_looks_for_a_new_version(win, monkeypatch):
     win.update_switch.setChecked(False)                      # turned off: never on its own
     win.show_window()
     assert checks == [True]
+
+
+def test_the_speaker_being_cast_to_stays_selected_when_it_leaves_the_network(win):
+    from chromecast_audio.caster import Speaker
+
+    office = Speaker("u1", "Office", "m", "192.0.2.1", 8009, False)
+    kitchen = Speaker("u2", "Kitchen", "m", "192.0.2.2", 8009, False)
+    win.engine.speakers = lambda: [kitchen, office]
+    win._update_speakers()
+    win.speaker_box.setCurrentIndex(1)
+    win.state = "casting"
+    for left in ([kitchen], []):
+        win.engine.speakers = lambda left=left: left
+        win._update_speakers()
+        assert win.speaker_name == "Office"
+    win.state = "idle"
+    win.engine.speakers = lambda: [kitchen]
+    win._update_speakers()
+    assert [s.name for s in win.speakers] == ["Kitchen"]
+
+
+def test_audio_choices_are_saved_when_made_and_searching_waits_for_the_cast_to_end(win):
+    win.state = "casting"
+    win._apply_timer.setInterval(10**6)                      # only the saving matters here
+    win.quality_box._select(0)
+    win.delay_seg._select(2)
+    win.source_box.setCurrentIndex(2)
+    win.source_box.activated.emit(2)
+    assert (win.settings["bitrate"], win.settings["delay_ms"], win.settings["source"]) == (32000, 400, "Headphones")
+    win._load_sources()
+    assert win.settings["source"] == "Headphones" and win.source_box.currentIndex() == 2
+    searched = []
+    win.engine.refresh_speakers = lambda: searched.append(1)
+    win._refresh()
+    win.state = "idle"
+    win._refresh()
+    assert searched == [1]
+
+
+def test_a_wrong_clock_does_not_stop_update_checks(win, monkeypatch):
+    import time
+
+    monkeypatch.delenv("CHROMECAST_AUDIO_NO_UPDATE")
+    checks = []
+    win.updater.check = lambda download: checks.append(download)
+    win.update_switch.blockSignals(True)
+    win.update_switch.setChecked(True)
+    win.settings.update(update_checked=time.time() + 10**8)      # checked "in three years"
+    win._auto_check()
+    assert checks == [True]

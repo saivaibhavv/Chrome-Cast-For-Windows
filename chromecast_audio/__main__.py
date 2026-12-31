@@ -48,6 +48,16 @@ def attach_parent_console() -> None:
         pass
 
 
+def between(low: int, high: int):
+    """An argparse type: a whole number from low to high."""
+    def number(text: str) -> int:
+        value = int(text)
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"must be from {low} to {high}")
+        return value
+    return number
+
+
 def screen_options(args):
     """The screen options from the command line, or None for sound only."""
     from .screen import ScreenOptions
@@ -79,6 +89,7 @@ def run_cli(args) -> int:
     settings = Settings()
     idle = threading.Event()
     casting = threading.Event()
+    failed = threading.Event()
 
     def on_update(kind, **data):
         if kind == "state":
@@ -91,6 +102,7 @@ def run_cli(args) -> int:
             print(f"  {data['message']}", flush=True)
         elif kind == "error":
             print(f"ERROR: {data['message']}", flush=True)
+            failed.set()
             idle.set()
         elif kind == "firewall" and data.get("show"):
             print("  Hint: allow this program through Windows Firewall (run the app and click "
@@ -145,7 +157,7 @@ def run_cli(args) -> int:
         if st:
             print("Stream: {frames} frames sent, {dropped} dropped, {retransmits} resent, "
                   "round-trip {rtt_ms:.1f} ms, speaker playout delay {delay_ms} ms".format(**st))
-        return 0
+        return 1 if failed.is_set() else 0
     except KeyboardInterrupt:
         return 0
     finally:
@@ -159,7 +171,8 @@ def main() -> int:
     p.add_argument("--speaker", help="cast to this speaker (name or part of it) without the window")
     p.add_argument("--source", help="output device to capture (default: Windows default device)")
     p.add_argument("--bitrate", type=int, default=192, choices=[32, 64, 128, 192, 256, 320], help="Opus kbps")
-    p.add_argument("--delay", type=int, default=200, help="playout delay in ms (speaker buffer)")
+    p.add_argument("--delay", type=between(50, 1000), default=200, metavar="MS",
+                   help="playout delay, the speaker's buffer: 50 to 1000 ms (default: 200)")
     p.add_argument("--silence-pc", action="store_true", help="mute this PC while casting")
     p.add_argument("--screen", nargs="?", const="auto", metavar="HEIGHT",
                    choices=["auto", "480", "720", "1080", "1440", "2160"],
@@ -172,14 +185,14 @@ def main() -> int:
                    help="black border on each side of the screen picture, if your TV cuts off its edges")
     p.add_argument("--screen-fps", type=int, default=0, choices=[0, 15, 24, 30, 60], metavar="FPS",
                    help="screen frame rate (default: 30)")
-    p.add_argument("--screen-bitrate", type=int, default=0, metavar="MBIT",
+    p.add_argument("--screen-bitrate", type=between(0, 100), default=0, metavar="MBIT",
                    help="screen video bitrate in Mbit/s (default: follows the picture size)")
     p.add_argument("--screen-codec", default="auto", choices=["auto", "vp8", "h264"], help="screen video codec")
     p.add_argument("--ignore-device-limits", action="store_true",
                    help="send the screen at the size and frame rate chosen even if the device says it shows less")
     p.add_argument("--no-adapt", action="store_true", help="don't lower the screen quality when Wi-Fi struggles")
     p.add_argument("--list-screens", action="store_true", help="list the displays and windows that can be shown")
-    p.add_argument("--volume", type=int, help="set speaker volume 0-100")
+    p.add_argument("--volume", type=between(0, 100), help="set speaker volume 0-100")
     p.add_argument("--seconds", type=float, help="stop after this many seconds")
     p.add_argument("--wait", type=float, default=5.0, help="discovery time for --list")
     p.add_argument("--tray", action="store_true", help="start hidden in the system tray")

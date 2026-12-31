@@ -21,6 +21,7 @@ class FakePc:
 
     def __init__(self, monkeypatch):
         self.muted = False
+        self.unplugged: set[str] = set()
         monkeypatch.setattr(pc_volume, "mute", self.mute)
         monkeypatch.setattr(pc_volume, "unmute", self.unmute)
         monkeypatch.setattr(pc_volume, "default_output_name", lambda: DEVICE)
@@ -29,8 +30,11 @@ class FakePc:
         changed, self.muted = not self.muted, True
         return changed
 
-    def unmute(self, _name):
+    def unmute(self, name):
+        if name in self.unplugged:
+            return False
         self.muted = False
+        return True
 
 
 class FakeCapture:
@@ -662,3 +666,29 @@ def test_a_device_too_busy_to_play_the_sound_gets_a_lighter_picture(tmp_path, mo
 
     eng._do_update({"screen": replace(eng._opts["screen"], height=720)})
     assert eng._cap is None, "choosing another size gives it a fresh try"
+
+
+def test_a_device_unplugged_while_muted_is_unmuted_when_it_is_back(tmp_path, monkeypatch, pc):
+    eng = make_engine(tmp_path, monkeypatch)
+    eng._mute_pc()
+    pc.unplugged.add(DEVICE)
+    eng._unmute_pc()
+    assert eng.settings["pc_muted_away"] == [DEVICE] and eng.settings["pc_muted_device"] is None
+    eng._unmute_returned(1000.0)
+    assert pc.muted and eng.settings["pc_muted_away"] == [DEVICE]
+    pc.unplugged.clear()
+    eng._unmute_returned(1001.0)
+    assert pc.muted, "not looked for all the time"
+    eng._unmute_returned(1000.0 + engine_module.UNMUTE_AWAY_EVERY)
+    assert not pc.muted and eng.settings["pc_muted_away"] == []
+
+
+def test_a_device_plugged_in_again_while_casting_is_ours_to_unmute(tmp_path, monkeypatch, pc):
+    eng = make_engine(tmp_path, monkeypatch)
+    eng.settings.update(pc_muted_away=[DEVICE])
+    pc.muted = True                                          # Windows kept it muted
+    eng._mute_pc()
+    eng._unmute_returned(1000.0)
+    assert pc.muted and eng._muted_device == DEVICE, "it stays muted while casting"
+    eng._unmute_pc()
+    assert not pc.muted and eng.settings["pc_muted_away"] == []
