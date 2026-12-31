@@ -2,8 +2,12 @@
 
 The look is the Knowns UI kit's (knowns-ui.com, MIT) shadcn "neutral" theme, ported as exactly as
 Qt allows: its oklch greys converted to sRGB, hairline borders, 9 px fields and 16 px cards, the
-primary chip as the only accent, and Tailwind tones for status. Geist typeface, Phosphor icons. Dark and light palettes follow the Windows app theme. Motion lives in
-ui/motion.py and ui/widgets.py, because Qt stylesheets cannot animate.
+primary chip as the only accent, and Tailwind tones for status. Geist typeface, Phosphor icons.
+
+The palette follows the Windows app theme unless Settings picks one, and can change while the app runs. Colours
+are read while painting; a widget that has to keep one (in a pixmap or its own stylesheet) has a ``retheme()``
+method, which ``restyle()`` calls after the palette changes. Motion lives in ui/motion.py and ui/widgets.py,
+because Qt stylesheets cannot animate.
 """
 
 from __future__ import annotations
@@ -141,6 +145,31 @@ def write_glyphs(folder: str) -> dict[str, str]:
         qta.icon("ph.caret-down-bold", color=color).pixmap(32, 32).save(path, "PNG")
         out[key] = path.replace(os.sep, "/")
     return out
+
+
+def use(preference: str) -> bool:
+    """Apply the Settings choice (system, light or dark). True if the palette changed."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    before = MODE
+    apply(preference if preference in PALETTES else None)
+    # Qt's own parts (native title bars, menus' and dialogs' palette) follow the same choice
+    scheme = {"dark": Qt.ColorScheme.Dark, "light": Qt.ColorScheme.Light}.get(preference, Qt.ColorScheme.Unknown)
+    hints = QGuiApplication.styleHints()
+    if hasattr(hints, "setColorScheme"):                # Qt 6.8+
+        hints.setColorScheme(scheme)
+    return MODE != before
+
+
+def restyle(root) -> None:
+    """Redraw ``root`` and everything in it in the current palette."""
+    from PySide6.QtWidgets import QWidget
+
+    for w in [root, *root.findChildren(QWidget)]:
+        if hasattr(w, "retheme"):
+            w.retheme()
+        w.update()
 
 
 def stylesheet(glyphs: dict[str, str] | None = None) -> str:

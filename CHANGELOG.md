@@ -6,6 +6,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
+### Added
+- **Theme setting.** Settings › General has *Theme*: System (follows Windows), Light or Dark. It switches at once,
+  and System now follows Windows while the app is running, not only when it starts.
+
+### Changed
+- **Screen mirroring is much steadier.**
+  - The screen is captured on the graphics card where possible, which takes far less of the processor, and frames
+    are sent at an even pace: "30 fps" used to come out at about 20.
+  - Sound and picture go out through one paced sender, sound first, instead of in bursts that overflowed Wi-Fi
+    routers. Lost packets are re-sent once, not several times over.
+  - The first picture is about a quarter of the size, so mirroring starts faster and with fewer losses.
+  - *Adapt to my network* reacts to packets queuing up as well as to losses, and waits longer each time a step
+    back up fails, instead of swinging between qualities.
+  - *Auto* resolution now matches your PC's screen (up to 1080p) and no longer enlarges a smaller one.
+- The PC stays awake while casting, and its display stays on while your screen is shown.
+- Changing the sound quality while casting no longer interrupts the stream.
+- Screen options can be changed as soon as *Show my screen* is turned on during a cast.
+
+### Fixed
+- **Showing one window never turns into showing your whole screen.** If the window is closed or hides in the tray,
+  the TV shows black until you pick something else or the window is back, and the app tells you. Before, it switched
+  to the main display, also when you changed a setting while the window was minimised.
+- **Reconnecting.** After a Wi-Fi drop, sleep or a speaker restart, the app waits for the connection to come back
+  (up to 10 minutes) instead of using up its retries within seconds. It no longer mistakes a network loss for
+  someone stopping the cast, or two losses in a row for another device taking over.
+- **Cast when the app opens** waits up to 10 minutes for the speaker and tries again if a start fails; it gave up
+  after 15 seconds, often before Wi-Fi was ready. It stops trying as soon as you do something yourself.
+- Starting again right after stopping no longer fails on some TVs.
+- With *Show my screen* on, casting to a speaker without a screen now sends the sound instead of failing.
+- If the sound gets stuck while the picture carries on, the stream is restarted.
+- Unplugging or switching audio devices no longer ends the cast if the new device takes a moment.
+- Speakers are found again after Wi-Fi comes up late or the PC wakes from sleep.
+- *Stop* works immediately while still connecting.
+- A second copy run with its own settings folder no longer takes over the installed app's *Open when Windows starts*.
+- The PC's sound is restored if Windows shuts down or you sign out while casting with the PC muted.
+
 ## [1.5.0] - 2026-12-15
 
 ### Added
@@ -120,7 +158,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.0
 [1.5.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.5.0
 [1.4.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.1
 [1.4.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.0

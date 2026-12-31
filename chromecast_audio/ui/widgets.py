@@ -282,6 +282,9 @@ class StatusPill(QWidget):
         }[self.state]
         return QColor(fg), _color(bg)
 
+    def retheme(self) -> None:
+        self._from = self._to = self._colors()
+
     def _text_color(self) -> QColor:
         return QColor({"idle": theme.TEXT_2, "starting": theme.INFO_TEXT, "casting": theme.OK_TEXT,
                        "error": theme.ERROR_TEXT}[self.state])

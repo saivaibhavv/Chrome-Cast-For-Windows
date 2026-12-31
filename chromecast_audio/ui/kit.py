@@ -330,6 +330,9 @@ class Empty(QFrame):
         self.text.setMinimumHeight(QFontMetrics(self.text.font()).height() * 2 + 2)   # room for two lines
         lay.addWidget(self.text)
         lay.addStretch(1)
+        self.retheme()
+
+    def retheme(self) -> None:
         self.tile.setStyleSheet(f"QFrame {{ background: {theme.MUTED}; border-radius: 12px; }}")           # size-10 rounded-xl bg-muted
 
     def paintEvent(self, e) -> None:  # noqa: N802
@@ -358,10 +361,16 @@ class Spectrum(LevelMeter):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolTip("")
         self._hist: list[float] = []
-        self._c1, self._c2 = QColor(theme.ACCENT), QColor(theme.ACCENT)
+        self._c1 = self._c2 = QColor(theme.ACCENT)            # until set_colors gives it the speaker's
+        self._tinted = False
+
+    def retheme(self) -> None:
+        if not self._tinted:
+            self._c1 = self._c2 = QColor(theme.ACCENT)
 
     def set_colors(self, c1: QColor, c2: QColor) -> None:
         self._c1, self._c2 = QColor(c1), QColor(c2)
+        self._tinted = True
         self.update()
 
     def set_active(self, on: bool) -> None:
@@ -508,12 +517,19 @@ class LiveActivity(QFrame):
         self._place_controls()
 
     # -- state
+    def _edge(self) -> QColor:
+        return _alpha(theme.ERROR, 0.45) if self.state == "error" else QColor(theme.LINE)
+
+    def retheme(self) -> None:
+        self._tint_anim.stop()
+        self._tint = self._from = self._to = self._edge()
+
     def set_state(self, state: str) -> None:
         """idle | starting | casting | error"""
         self.state = state
         self.pill.set_state(state)
         self._glow.set({"casting": 1.0, "starting": 0.35}.get(state, 0.0))
-        target = _alpha(theme.ERROR, 0.45) if state == "error" else QColor(theme.LINE)
+        target = self._edge()
         self._from = QColor(self._tint)
         self._to = target
         self._tint_anim.stop()
@@ -639,7 +655,7 @@ def desc_label(text: str) -> QLabel:
 # --------------------------------------------------------------------------------------- alert
 class Alert(QFrame):
     """The kit's Alert: a plain card with a hairline edge where only the icon carries the tone, a title,
-    a line of text and the action under it."""
+    a line of text and the action under it. ``tone`` names a theme colour: "WARN_ICON", "INFO_ICON"..."""
 
     def __init__(self, icon_name: str, tone: str, title: str, text: str, action: QWidget | None = None,
                  parent: QWidget | None = None):
@@ -650,7 +666,8 @@ class Alert(QFrame):
         lay.setSpacing(12)
         self.icon = QLabel()
         self.icon.setFixedSize(20, 20)
-        self.icon.setPixmap(icon_pixmap(icon_name, tone, 20, self.devicePixelRatioF()))
+        self._mark = (icon_name, tone)
+        self.retheme()
         lay.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         self.action = action
         col = QVBoxLayout()
@@ -670,9 +687,14 @@ class Alert(QFrame):
         lay.addLayout(col, 1)
 
     def set_content(self, icon_name: str, tone: str, title: str, text: str) -> None:
-        self.icon.setPixmap(icon_pixmap(icon_name, tone, 20, self.devicePixelRatioF()))
+        self._mark = (icon_name, tone)
+        self.retheme()
         self.title.setText(title)
         self.text.setText(text)
+
+    def retheme(self) -> None:
+        name, tone = self._mark
+        self.icon.setPixmap(icon_pixmap(name, getattr(theme, tone), 20, self.devicePixelRatioF()))
 
 
 # ------------------------------------------------------------------------------------- accordion

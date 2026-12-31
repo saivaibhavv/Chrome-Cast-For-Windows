@@ -31,6 +31,7 @@ class Chart(QWidget):
         self.capacity = points
         self.values: list[float] = []
         self.color = QColor(theme.ACCENT)
+        self._tinted = False                        # still the accent, which differs between themes
         self.fixed_max: float | None = None         # None: scale to the data (with headroom)
         self.floor = 0.0
         self.min_max = 1e-6                         # the scale never zooms in tighter than this
@@ -49,7 +50,12 @@ class Chart(QWidget):
     # -- data
     def set_color(self, color: QColor | str) -> None:
         self.color = QColor(color)
+        self._tinted = True
         self.update()
+
+    def retheme(self) -> None:
+        if not self._tinted:
+            self.color = QColor(theme.ACCENT)
 
     def clear(self) -> None:
         self.values.clear()
@@ -250,6 +256,7 @@ class StatTile(QFrame):
         lay.addSpacing(4)
         lay.addWidget(self.chart, 1)
         self._live = "—"
+        self._tone = "idle"
         self.setMinimumHeight(132)
 
     def set_color(self, color: QColor | str) -> None:
@@ -261,9 +268,13 @@ class StatTile(QFrame):
             self.value.setText(text)
 
     def set_badge(self, text: str, tone: str = "idle") -> None:
-        bg, fg = self.TONES[tone]
+        self._tone = tone
         self.badge.setVisible(bool(text))
         self.badge.setText(text)
+        self.retheme()
+
+    def retheme(self) -> None:
+        bg, fg = self.TONES[self._tone]
         self.badge.setStyleSheet(
             f"QLabel {{ background: {_css(_color(getattr(theme, bg)))}; color: {getattr(theme, fg)}; "
             f"border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 500; }}")

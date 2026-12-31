@@ -29,3 +29,17 @@ def test_settings_tolerates_corrupt_file(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text("{not json")
     assert Settings(str(path))["delay_ms"] == DEFAULTS["delay_ms"]
+
+
+def test_a_test_copy_never_takes_over_the_startup_entry(monkeypatch):
+    from chromecast_audio import autostart
+
+    written = []
+    monkeypatch.setattr(autostart, "_current", lambda: '"C:\\Installed\\Chromecast Audio.exe" --tray')
+    monkeypatch.setattr(autostart, "set_enabled", written.append)
+    monkeypatch.setenv("CHROMECAST_AUDIO_HOME", "C:\\somewhere\\else")
+    autostart.repair()
+    assert written == []
+    monkeypatch.delenv("CHROMECAST_AUDIO_HOME")
+    autostart.repair()
+    assert written == [True]

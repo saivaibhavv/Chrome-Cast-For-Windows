@@ -136,10 +136,10 @@ def test_checkpoint_and_nack_retransmit(link):
     rx.recv_rtp(3)
     time.sleep(0.05)
     # Receiver: has frame 0, is missing all of frame 2.
-    rx.send(feedback(777, cfg.sender_ssrc, checkpoint=0, nacks=[(2, cs.ALL_PACKETS_LOST, 0)]))
     deadline = time.monotonic() + 2
     while snd.retransmits == 0 and time.monotonic() < deadline:
-        time.sleep(0.01)
+        rx.send(feedback(777, cfg.sender_ssrc, checkpoint=0, nacks=[(2, cs.ALL_PACKETS_LOST, 0)]))
+        time.sleep(0.03)                                         # receivers repeat it this often
     assert snd.checkpoint == 0 and snd.retransmits >= 1
     resent = [parse_rtp(x) for x in rx.recv_rtp(1)]
     assert resent and resent[0]["fid"] == 2
@@ -153,19 +153,16 @@ def test_drops_frames_when_receiver_stalls(link):
     assert sent.count(True) <= 42 and snd.frames_dropped > 0
 
 
-def test_sender_report(link):
+def test_sender_report_goes_out_before_the_first_frame(link):
+    """Receivers throw away a frame that arrives before they have a clock report."""
     rx, cfg, snd = link
     snd.send_frame(b"abc", rtp_ts=0, reference_time=snd.now())
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline:
-        data = rx.recv()
-        if data[1] == cs.RTCP_SR:
-            b0, pt, words, ssrc, ntp, rtp, packets, octets = struct.unpack(">BBHIQIII", data)
-            assert b0 == 0x80 and words == 6 and ssrc == cfg.sender_ssrc
-            assert abs((ntp >> 32) - (time.time() + cs.NTP_UNIX_OFFSET)) < 5
-            assert packets >= 1
-            return
-    pytest.fail("no sender report")
+    data = rx.recv()
+    assert data[1] == cs.RTCP_SR
+    b0, _pt, words, ssrc, ntp, _rtp, packets, _octets = struct.unpack(">BBHIQIII", data)
+    assert b0 == 0x80 and words == 6 and ssrc == cfg.sender_ssrc and packets == 0
+    assert abs((ntp >> 32) - (time.time() + cs.NTP_UNIX_OFFSET)) < 5
+    assert parse_rtp(rx.recv())["fid"] == 0
 
 
 def test_expand_frame_ids():
@@ -197,16 +194,17 @@ def test_end_to_end_opus_roundtrip(link):
     t = np.arange(48000 * 0.3) / 48000
     tone = (np.sin(2 * np.pi * 1000 * t) * 0.5 * 32767).astype(np.int16)
     pcm = np.repeat(tone[:, None], 2, axis=1).tobytes()
-    frames = []
+    frames, received = [], []
     for i in range(0, len(pcm), 1920):
         frames += enc.encode(pcm[i:i + 1920])
     for i, f in enumerate(frames):
         snd.send_frame(f, rtp_ts=i * 480, reference_time=snd.now())
         if i % 10 == 9:   # ACK as we go so the in-flight limit isn't hit
+            received += rx.recv_rtp(10)
             rx.send(feedback(777, cfg.sender_ssrc, checkpoint=i))
-            time.sleep(0.005)
+            time.sleep(0.02)
     got = {}
-    for pkt in rx.recv_rtp(len(frames), timeout=3):
+    for pkt in received + rx.recv_rtp(len(frames) % 10, timeout=3):
         p = parse_rtp(pkt)
         got.setdefault(p["fid"], decrypt(cfg, p["fid"], p["payload"]))
     assert len(got) == len(frames)
@@ -325,6 +323,10 @@ def test_picture_loss_indication_asks_for_a_key_frame(video_link):
     video.send_frame(b"K" * 50, rtp_ts=0, reference_time=video.now(), key=True)
     pli = struct.pack(">BBHII", 0x80 | cs.SUBTYPE_PLI, cs.RTCP_PSFB, 2, 888, video.ssrc)
     rx.send(pli)
+    time.sleep(0.1)
+    assert not video.wants_keyframe, "one is already on its way: another would only add to the congestion"
+    rx.send(feedback(888, video.ssrc, checkpoint=0))
+    rx.send(pli)
     deadline = time.monotonic() + 1
     while not video.wants_keyframe and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -341,3 +343,69 @@ def test_streams_sharing_a_socket_only_react_to_their_own_feedback(video_link):
     while video.checkpoint < 2 and time.monotonic() < deadline:
         time.sleep(0.01)
     assert video.checkpoint == 2 and audio.checkpoint == -1
+
+
+def test_a_big_key_frame_is_spread_out_and_sound_overtakes_it(video_link):
+    rx, _cfg, audio, video = video_link
+    size = 400_000                                               # about 280 packets
+    video.send_frame(bytes(size), rtp_ts=0, reference_time=video.now(), key=True)
+    audio.send_frame(b"a" * 100, rtp_ts=0, reference_time=audio.now())
+    started, order, total = time.perf_counter(), [], 0
+    while total < size and time.perf_counter() - started < 3:
+        data = rx.recv(1)
+        if data[1] in (cs.RTCP_SR,):
+            continue
+        order.append(data[1] & 0x7F)
+        total += len(data) - cs.BASE_RTP_HEADER if order[-1] == cs.PAYLOAD_TYPE_VIDEO else 0
+    took = time.perf_counter() - started
+    assert total >= size
+    assert took > size * 8 / cs.START_PACE_BPS * 0.7, "sent in one burst: this overflows a Wi-Fi queue"
+    assert order.index(cs.PAYLOAD_TYPE_OPUS) < 60, "the sound waited behind the picture"
+
+
+def test_a_packet_reported_missing_twice_is_sent_again_once(link):
+    rx, cfg, snd = link
+    snd.rtt = 0.2
+    for i in range(3):
+        snd.send_frame(bytes([i]) * 50, rtp_ts=i * 480, reference_time=snd.now())
+    rx.recv_rtp(3)
+    time.sleep(0.35)
+    for _ in range(5):                                           # the receiver repeats itself every 30 ms
+        rx.send(feedback(777, cfg.sender_ssrc, checkpoint=0, nacks=[(1, cs.ALL_PACKETS_LOST, 0)]))
+        time.sleep(0.02)
+    assert snd.retransmits == 1
+
+
+def test_pace_slows_down_on_loss_and_recovers():
+    transport = cs.CastTransport()
+    transport.close()                                            # drive it by hand
+    transport._pace_checked = 0.0
+    try:
+        class Stream:
+            packets_sent = retransmits = 0
+
+        stream = Stream()
+        transport.senders = [stream]
+        now = 100.0
+        for _ in range(8):
+            now += cs.PACE_CHECK_SECONDS * 1.01
+            stream.packets_sent += 100
+            stream.retransmits += 30
+            transport._adjust_pace(now)
+        slowed = transport.pace_bps
+        assert cs.MIN_PACE_BPS <= slowed < cs.START_PACE_BPS / 4
+        for _ in range(400):
+            now += cs.PACE_CHECK_SECONDS * 1.01
+            stream.packets_sent += 100
+            stream.retransmits += 1                              # a little random loss is normal
+            transport._adjust_pace(now)
+        assert transport.pace_bps == cs.START_PACE_BPS
+    finally:
+        transport.senders = []
+
+
+def test_video_is_held_back_before_encoding_when_the_receiver_falls_behind(video_link):
+    _rx, _cfg, _audio, video = video_link
+    video.send_frame(b"K", rtp_ts=0, reference_time=video.now(), key=True)
+    assert not video.congested(3000)
+    assert video.congested(int(0.4 * cs.VIDEO_RATE)), "nothing acknowledged for the whole delay"

@@ -6,6 +6,7 @@ import types
 import pytest
 
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+QtCore = pytest.importorskip("PySide6.QtCore")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
@@ -45,6 +46,8 @@ def win(app, monkeypatch, tmp_path):
     w.quitting = True
     w.tray.hide()
     w.close()
+    w.deleteLater()                                          # or every later restyle redraws the old windows too
+    app.sendPostedEvents(w, QtCore.QEvent.Type.DeferredDelete)
 
 
 def test_no_speakers_shows_the_empty_card_not_a_switcher(win):
@@ -295,3 +298,133 @@ def test_the_check_now_row_reports_the_result_and_errors(win):
     assert win.update_check_btn.isEnabled() and "latest" in win.update_row.desc.text()
     win._on_event("update", {"stage": "error", "message": "Couldn't reach GitHub."})
     assert win.update_row.desc.text() == "Couldn't reach GitHub."
+
+
+def test_auto_cast_waits_for_a_late_speaker_and_retries_a_failed_start(win, monkeypatch):
+    from chromecast_audio import gui
+
+    starts, timers = [], []
+    monkeypatch.setattr(win.engine, "start", lambda *a, **k: starts.append(a[0]))
+    monkeypatch.setattr(gui.QTimer, "singleShot", lambda ms, fn: timers.append(fn))
+    win.settings.update(speaker_uuid="a")
+    win.autocast_switch.setChecked(True)
+    win.autocast_until -= 60                                  # a minute after sign-in: Wi-Fi was slow
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    assert starts == ["a"]
+    win._on_event("state", {"state": "starting", "message": "Connecting"})
+    win._on_event("state", {"state": "idle", "message": "Couldn't start"})
+    for fn in list(timers):
+        fn()
+    assert starts == ["a", "a"], "a failed automatic start is tried again"
+    win._on_event("state", {"state": "casting", "message": "Casting"})
+    win._on_event("state", {"state": "idle", "message": "Stopped"})
+    win._update_speakers()
+    assert starts == ["a", "a"], "but never after it worked once"
+
+
+def test_auto_cast_stands_back_once_the_user_acts(win, monkeypatch):
+    starts = []
+    monkeypatch.setattr(win.engine, "start", lambda *a, **k: starts.append(a[0]))
+    win.settings.update(speaker_uuid="b")
+    win.autocast_switch.setChecked(True)
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    win.select_speaker("a")
+    win.engine.speakers = lambda: [speaker("Living Room", "a"), speaker("Office", "b")]
+    win._update_speakers()
+    assert starts == []
+
+
+def test_screen_options_stay_usable_when_switched_on_while_casting(win):
+    win.engine.speakers = lambda: [speaker("Living Room", "a")]
+    win._update_speakers()
+    win._on_event("state", {"state": "casting", "message": "Casting"})
+    win.screen_switch.setChecked(True)
+    assert all(box.isEnabledTo(win) for box in win.screen_boxes)
+
+
+def test_the_theme_can_be_switched_while_the_app_runs(win, monkeypatch):
+    from chromecast_audio.ui import theme
+
+    windows = {"light": False}
+    monkeypatch.delenv("CHROMECAST_AUDIO_THEME", raising=False)
+    monkeypatch.setattr(theme, "windows_prefers_light", lambda: windows["light"])
+    assert win.settings["theme"] == "system" and win.theme_box.currentIndex() == 0
+
+    win.theme_box._select(1)                                 # Light, on a dark Windows
+    assert theme.MODE == "light" and win.settings["theme"] == "light"
+    assert theme.PALETTES["light"]["BG"] in QtWidgets.QApplication.instance().styleSheet()
+    win.theme_box._select(2)
+    assert theme.MODE == "dark" and win.settings["theme"] == "dark"
+
+    windows["light"] = True                                  # Windows changes: a fixed choice stays put...
+    win.sync_theme()
+    assert theme.MODE == "dark"
+    win.theme_box._select(0)                                 # ...and System follows it, now and later
+    assert theme.MODE == "light" and win.settings["theme"] == "system"
+    windows["light"] = False
+    win.sync_theme()
+    assert theme.MODE == "dark"
+
+
+def test_switching_the_theme_leaves_nothing_behind_in_the_old_colours(win, monkeypatch):
+    """A window switched to light must look exactly like one that started light."""
+    from chromecast_audio import gui
+    from chromecast_audio.ui import theme
+
+    def picture(w):
+        w.resize(700, 1100)
+        w.show()                                             # a window that was never shown is not laid out fully
+        w._show_banner(True)
+        w._on_event("state", {"state": "error", "message": "The speaker isn't answering"})
+        w.insights.show()
+        w.insights.stability.set_badge("3 resent", "warn")
+        shots = []
+        for page in range(3):
+            w.pages.set_index(page, animate=False)
+            for _ in range(5):                               # let the layout settle
+                QtWidgets.QApplication.processEvents()
+            shots.append(w.grab().toImage())
+        return shots
+
+    dark = picture(win)
+    win.theme_box._select(1)
+    switched = picture(win)
+    other = gui.MainWindow(gui.Bridge(), start_hidden=True)
+    other.engine.speakers = lambda: []
+    try:
+        fresh = picture(other)
+    finally:
+        other.quitting = True
+        other.tray.hide()
+        other.close()
+        theme.use("dark")
+    assert all(a != b for a, b in zip(dark, switched, strict=True))
+    assert all(a == b for a, b in zip(switched, fresh, strict=True))
+
+
+def test_showing_the_startup_setting_does_not_rewrite_it(win, monkeypatch):
+    from chromecast_audio import autostart
+
+    state, written = {"on": True}, []
+    monkeypatch.setattr(autostart, "is_enabled", lambda: state["on"])
+    monkeypatch.setattr(autostart, "set_enabled", lambda on: (written.append(on), state.update(on=on)))
+    win.startup_switch.setChecked(True)                      # as at launch, with the setting already on
+    assert written == []
+    win.startup_switch.click()
+    assert written == [False] and state["on"] is False
+
+
+@pytest.mark.parametrize("exists", [True, False])            # minimised (not listed, but there), or closed
+def test_changing_a_setting_never_swaps_a_missing_window_for_the_whole_screen(win, monkeypatch, exists):
+    from chromecast_audio import gui
+    from chromecast_audio.screen import SourceInfo
+
+    monkeypatch.setattr(gui, "list_source_infos", lambda: [
+        SourceInfo("display:primary", "display", "Mirror main display", "1920x1080", (0, 0, 1920, 1080))])
+    monkeypatch.setattr(gui, "window_exists", lambda _spec: exists)
+    win.screen_switch.setChecked(True)
+    win.screen_source = "window:1234"
+    assert win._screen_options().source == "window:1234"
+    assert ("closed" in win.screen_source_btn._full) is not exists
