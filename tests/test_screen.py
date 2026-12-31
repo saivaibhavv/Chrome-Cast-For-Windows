@@ -490,7 +490,9 @@ def test_the_last_picture_is_repeated_while_the_capture_is_interrupted():
     mirror = sc.ScreenMirror(sender, "vp8", 320, 180, 30, 1_000_000, sc.ScreenOptions())
     mirror._capture_loop = lambda: mirror._put_latest((bgra_frame(320, 180, 50), time.perf_counter()))
     mirror.start()
-    time.sleep(0.9)
+    until = time.perf_counter() + 5
+    while len(sender.sent) < 3 and time.perf_counter() < until:
+        time.sleep(0.05)
     mirror.stop()
     assert len(sender.sent) >= 3 and sender.sent[0][1]
     stamps = [ts for ts, _ in sender.sent]

@@ -13,13 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   sound and the picture were started on different clocks, so the TV held the sound back ("The sound got stuck") and
   kept reconnecting. Both now start together, every time.
 - After a change the screen was captured the slow way until the app was restarted. It stays on the graphics card now.
-- Changing the resolution or the main display in Windows while casting is picked up within a second or so.
+- Changing the resolution or the main display in Windows while casting is picked up within a second or so,
+  and the picture size follows if the change lasts.
 
 ### Changed
 - Frame rate, video bitrate, fit, edge margin and *Adapt to my network* change while the stream runs, without the
   pause of a new one. Only another picture size, codec or delay still needs that.
 - A resolution taller than your PC's screen is no longer sent enlarged, which only cost time and bandwidth; the
-  setting says so. *Ignore the device's limits* still sends exactly what you choose.
+  setting says so. *Ignore the device's limits* sends what you choose, unless the TV turns out not to keep up.
 - With the screen shown, the delay can now go down to 0.3 s instead of 0.4 s. If that breaks down, the app goes back
   to 0.4 s by itself.
 - A device that accepts H.264 but doesn't play it gets VP8 after a few seconds, instead of endless reconnecting.

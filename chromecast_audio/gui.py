@@ -911,7 +911,7 @@ class MainWindow(QWidget):
         for i, k in enumerate(self.screen_height_keys):
             title, sub = split_label(SCREEN_HEIGHTS[k])
             if k > limit and not self.limits_switch.isChecked():
-                sub = f"your screen is {limit}p, so that is sent"
+                sub = f"your screen is {limit}p, so no more than that is sent"
             self.screen_height_box.items[i] = (title, sub, *self.screen_height_box.items[i][2:])
         self.screen_height_box.updateGeometry()
         self.screen_height_box.update()

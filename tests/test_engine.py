@@ -204,6 +204,7 @@ def casting_engine(tmp_path, monkeypatch, screen=None):
     eng._opts["screen"] = ScreenOptions() if screen is None else screen
     eng._screen = FakeScreen()
     eng._codec = "vp8"
+    eng._delay = eng._delay_for(eng._opts)
     eng._transport = types.SimpleNamespace(allow_bitrate=lambda _bps: None, close=lambda: None)
     eng.events = []
     eng.on_update = lambda kind, **data: eng.events.append((kind, data))
@@ -245,12 +246,55 @@ def test_with_a_picture_the_delay_is_at_least_300_ms_and_safe_after_trouble(tmp_
     eng._sender.age = eng._video_sender.age = 9.0                # the stream broke down
     eng._check_stream(1000.0)
     assert eng._retry_at and eng._delay_for(eng._opts) == 400
-    eng._retry_at = 0.0
+    eng._retry_at, eng._delay = 0.0, 400
     eng._do_update({"delay_ms": 100})
-    assert eng._delay_for(eng._opts) == 300, "chosen again by hand: try it"
+    assert eng._delay_for(eng._opts) == 300 and eng._retry_at, "chosen again by hand: try it"
 
 
-@pytest.mark.parametrize("after, codecs", [(4.0, ("vp8",)), (60.0, ("h264", "vp8"))])
+def test_choosing_the_delay_that_already_runs_changes_nothing(tmp_path, monkeypatch, pc):
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng._play_safe, eng._delay = True, 400
+    eng._do_update({"delay_ms": 400})
+    assert not eng._retry_at
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_stream_that_never_starts_is_only_blamed_on_the_picture_if_the_device_answers(tmp_path, monkeypatch, pc,
+                                                                                        answers):
+    from chromecast_audio.screen import ScreenOptions
+
+    eng = casting_engine(tmp_path, monkeypatch, ScreenOptions(codec="h264"))
+    eng._codec, eng._video_sender = "h264", FakeSender()
+    eng._sender.age = eng._video_sender.age = float("inf")
+    eng._sender.seconds_since_feedback = lambda: 0.1 if answers else float("inf")
+    eng._stream_started = time.monotonic() - 6
+    eng._check_stream(time.monotonic())
+    assert eng._retry_at and eng._play_safe == eng._no_h264 == answers
+
+
+def test_a_lasting_change_of_the_windows_resolution_changes_the_picture_size(tmp_path, monkeypatch, pc):
+    eng = casting_engine(tmp_path, monkeypatch)
+    for size, checks in (((1920, 1080), 5), ((1280, 720), 2), ((1920, 1080), 5)):      # a game, for a moment
+        monkeypatch.setattr(screen_module, "primary_screen_size", lambda size=size: size)
+        for _ in range(checks):
+            eng._check_picture_size()
+        assert not eng._retry_at
+    monkeypatch.setattr(screen_module, "primary_screen_size", lambda: (1280, 720))
+    for _ in range(engine_module.SIZE_CHECKS):
+        eng._check_picture_size()
+    assert eng._retry_at
+
+
+def test_ignoring_the_limits_also_lifts_what_was_learned(tmp_path, monkeypatch, pc):
+    from dataclasses import replace
+
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng._cap = (720, 30)
+    eng._do_update({"screen": replace(eng._opts["screen"], ignore_limits=True)})
+    assert eng._cap is None
+
+
+@pytest.mark.parametrize("after, codecs", [(4.0, ("vp8", "h264")), (60.0, ("h264", "vp8"))])
 def test_a_device_that_takes_h264_but_does_not_play_it_gets_vp8(tmp_path, monkeypatch, pc, after, codecs):
     """Seen on a TV: it acknowledged 8 pictures, then nothing, and every retry sent H.264 again."""
     from chromecast_audio.screen import ScreenOptions

@@ -78,6 +78,7 @@ WAIT_FOR_PICTURE = 2.0          # the sound starts with the first picture, or al
 SOUND_WINDOW = 8                # seconds over which the sound's losses are judged...
 SOUND_STARVED = 0.25            # ...and the share lost that means the device can't keep up with the picture
 LIGHTER_HEIGHTS = (1080, 720, 480)   # picture sizes to try, in turn, on a device that can't keep up
+SIZE_CHECKS = 3                 # device checks in a row before a new Windows resolution gets a new picture size
 APPLY_SETTLE = 0.4              # changes made this close together share one new stream
 HEALTH_LOG_EVERY = 15.0
 SEARCH_AGAIN_AFTER = (10.0, 20.0, 40.0, 60.0)   # no speaker found: look again on new sockets, less and less often
@@ -239,7 +240,9 @@ class Engine:
         self._answer: dict | None = None # what the device said about its display
         self._cap: tuple[int, int] | None = None   # tallest picture and highest rate the device keeps up with
         self._play_safe = False          # a stream with a picture broke down: use the longer delay
-        self._no_h264 = False            # the device accepted H.264 but could not play it
+        self._no_h264 = False            # the device accepted H.264 but could not play it: prefer VP8
+        self._delay = 0                  # playout delay of the running stream
+        self._size_off = 0               # device checks for which the picture size no longer suited the PC's screen
         self._stalls = 0                 # times the sound got stuck since the stream was last stable
         self._sound_log: deque[tuple[int, int]] = deque(maxlen=SOUND_WINDOW + 1)   # (sent, dropped) each second
         self._next_sound_check = 0.0
@@ -430,6 +433,8 @@ class Engine:
         self._power.hold(screen=bool(screen))
         got = sess.start_stream(cfg)
         self._codec = got.video_codec or ""
+        self._delay = cfg.target_delay_ms
+        self._size_off = 0
         self._answer = got.answer
         self._transport = CastTransport()
         with_picture = bool(cfg.video and got.video_codec)
@@ -467,7 +472,7 @@ class Engine:
         return max(delay, SCREEN_SAFE_DELAY_MS if self._play_safe else SCREEN_MIN_DELAY_MS)
 
     def _codecs(self, screen: ScreenOptions) -> tuple[str, ...]:
-        return ("vp8",) if self._no_h264 else CODEC_PREFERENCE.get(screen.codec, CODEC_PREFERENCE["auto"])
+        return CODEC_PREFERENCE.get("auto" if self._no_h264 else screen.codec, CODEC_PREFERENCE["auto"])
 
     def _picture_trouble(self) -> None:
         """A stream with a picture broke down: don't start the next one the same way."""
@@ -683,6 +688,20 @@ class Engine:
         if self.state == "casting" and now - self._last_device_check >= DEVICE_CHECK_EVERY:
             self._last_device_check = now
             self._check_capture_device()
+            self._check_picture_size()
+
+    def _check_picture_size(self) -> None:
+        """Docked, or another resolution set in Windows: send the size that suits the screen now. Not at once, as
+        a game may change it for a moment, and a new stream takes a few seconds."""
+        screen = self._opts.get("screen")
+        if self._screen is None or screen is None or self._retry_at:
+            return
+        width, height, _fps, _bitrate = self._plan(screen, self._answer)
+        self._size_off = self._size_off + 1 if (width, height) != (self._screen.width, self._screen.height) else 0
+        if self._size_off >= SIZE_CHECKS:
+            log.info("The PC's screen changed: sending %dx%d from now on", width, height)
+            self._status("Your screen's size changed, adjusting the picture…")
+            self._retry_at = time.monotonic()
 
     def _check_stream(self, now: float) -> None:
         sound = self._sender.seconds_since_progress()
@@ -695,6 +714,8 @@ class Engine:
                     # Not a single RTCP packet came back: most likely blocked by a firewall.
                     self._hint_shown = True
                     self._emit("firewall", show=True)
+                else:                            # it answers, but plays nothing
+                    self._picture_trouble()
                 self._schedule_retry(f"Waiting for {self.speaker_name} to accept the stream")
         elif age > FEEDBACK_LOST_AFTER:
             # The speaker stopped acknowledging our audio. If our receiver app is no longer the one
@@ -765,7 +786,9 @@ class Engine:
         """Only what the device was told in the OFFER needs one: delay, picture size and codec. The rest
         switches while the stream runs, without a gap."""
         before, after = old.get("screen"), new.get("screen")
-        if self._delay_for(new) != self._delay_for(old) or (before is None) != (after is None):
+        if (before is None) != (after is None):
+            return True
+        if new["delay_ms"] != old["delay_ms"] and self._delay_for(new) != self._delay:
             return True
         if after is None or self._screen is None:
             return after != before
@@ -784,7 +807,8 @@ class Engine:
         if new == old:
             return
         if (old_screen and new_screen
-                and (old_screen.height, old_screen.fps) != (new_screen.height, new_screen.fps)):
+                and (old_screen.height, old_screen.fps, old_screen.ignore_limits)
+                != (new_screen.height, new_screen.fps, new_screen.ignore_limits)):
             self._cap = None                    # the user wants another size or rate: give it a try
             self._stalls = 0
         if new["delay_ms"] != old["delay_ms"]:
@@ -868,7 +892,7 @@ class Engine:
             return True
         if self._codec == "h264" and time.monotonic() - self._stream_started < CODEC_CRASH_WINDOW:
             log.info("The receiver closed right after an H.264 stream started: using VP8")
-            self._no_h264 = True
+            self._no_h264 = self._play_safe = True
             return True
         ages = [s.seconds_since_progress() for s in (self._sender, self._video_sender) if s is not None]
         return min(ages) > 1.5
