@@ -414,3 +414,17 @@ def test_showing_the_startup_setting_does_not_rewrite_it(win, monkeypatch):
     assert written == []
     win.startup_switch.click()
     assert written == [False] and state["on"] is False
+
+
+@pytest.mark.parametrize("exists", [True, False])            # minimised (not listed, but there), or closed
+def test_changing_a_setting_never_swaps_a_missing_window_for_the_whole_screen(win, monkeypatch, exists):
+    from chromecast_audio import gui
+    from chromecast_audio.screen import SourceInfo
+
+    monkeypatch.setattr(gui, "list_source_infos", lambda: [
+        SourceInfo("display:primary", "display", "Mirror main display", "1920x1080", (0, 0, 1920, 1080))])
+    monkeypatch.setattr(gui, "window_exists", lambda _spec: exists)
+    win.screen_switch.setChecked(True)
+    win.screen_source = "window:1234"
+    assert win._screen_options().source == "window:1234"
+    assert ("closed" in win.screen_source_btn._full) is not exists

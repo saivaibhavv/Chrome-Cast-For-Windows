@@ -18,7 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "delay_ms": 200,           # target playout delay negotiated with the speaker
     "silence_pc": True,
     "mirror_screen": False,    # also show the PC's screen (TVs and set-top boxes only)
-    "screen_source": "display:primary",  # display:primary | display:<device> | all
+    "screen_source": "display:primary",  # a window is never remembered
     "screen_height": 0,        # tallest picture to send; 0 = Auto (the PC screen's own height, up to 1080p)
     "screen_fit": "fit",       # fit | fill | stretch
     "screen_margin": 0,        # percent of the picture to leave black on every side (TV overscan)

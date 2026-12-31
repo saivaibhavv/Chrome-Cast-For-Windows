@@ -43,6 +43,7 @@ from .screen import (
     SCREEN_MARGINS,
     ScreenOptions,
     list_source_infos,
+    window_exists,
 )
 from .settings import Settings
 from .ui import motion, theme
@@ -639,13 +640,18 @@ class MainWindow(QWidget):
         self.activity.detail.setVisible(show)
 
     def _sync_screen_source(self) -> None:
-        """Show the chosen display or window on the field; a window that has closed falls back to the main display."""
+        """Show the chosen display or window on the field. A window that has closed stays chosen (and shows black):
+        only the user may switch to the whole screen."""
         try:
             infos = list_source_infos()
         except Exception as e:
             log.warning("Listing screens failed: %s", e)
             infos = []
         match = next((i for i in infos if i.spec == self.screen_source), None)
+        if match is None and self.screen_source.startswith("window:"):
+            if not window_exists(self.screen_source):
+                self.screen_source_btn.set_source("ph.app-window", "Window closed: choose what to show")
+            return                                          # minimised windows aren't listed: nothing to change
         if match is None:
             match = infos[0] if infos else None
             self.screen_source = match.spec if match else "display:primary"

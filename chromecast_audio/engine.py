@@ -233,7 +233,7 @@ class Engine:
         self._next_health_log = 0.0
         self._health = (0, 0, 0)
         self._last_audio_ok = 0.0
-        self._shown_level = 0
+        self._shown = (0, False)         # picture quality level, and nothing to show, as last reported
         self._applying_from: dict | None = None   # the settings before a change that needs a new stream
 
     def _restore_pc_mute_after_crash(self) -> None:
@@ -246,6 +246,9 @@ class Engine:
 
     def _casting_message(self) -> str:
         if self._screen is not None:
+            if self._screen.nothing_to_show:
+                return (f"Casting sound to {self.speaker_name} · the window you chose is closed or hidden, "
+                        "so the picture is black")
             lowered = " · quality lowered to stay smooth" if self._screen.level else ""
             return (f"Showing your screen and sound on {self.speaker_name} · "
                     f"{self._screen.width}×{self._screen.height}{lowered}")
@@ -578,9 +581,11 @@ class Engine:
     def _tick(self, now: float) -> None:
         if self.state != "casting":
             return
-        if self._screen is not None and self._screen.level != self._shown_level:
-            self._shown_level = self._screen.level
-            self._status(self._casting_message())
+        if self._screen is not None:
+            shown = (self._screen.level, self._screen.nothing_to_show)
+            if shown != self._shown:
+                self._shown = shown
+                self._status(self._casting_message())
         if self._muted_device is not None and now - self._last_audio_ok > RESTORE_PC_SOUND_AFTER:
             # Don't leave the PC silent while the speaker is gone; muted again once it is back.
             log.info("No audio reaching %s: restoring PC sound", self.speaker_name)

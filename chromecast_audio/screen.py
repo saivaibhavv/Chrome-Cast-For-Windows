@@ -35,6 +35,7 @@ SCREEN_FPS = 30
 SCREEN_MIN_DELAY_MS = 400        # picture + sound share one buffer; video needs more than audio alone
 KEYFRAME_SECONDS = 30            # a spare key frame now and then; a receiver that needs one asks for it
 MIN_KEYFRAME_GAP = 0.5           # ...and at most this often when one is requested (they are large)
+WINDOW_BLANK_AFTER = 0.5          # a window that stops drawing keeps its last picture this long, then shows black
 RECOVER_AFTER = 0.5              # pause before reopening the capture after it fails
 AUTO_HEIGHT = 1080               # "Auto" never goes above this (4K needs a fast PC: pick it by hand)
 AUTO_MIN_HEIGHT = 480            # ...or below this
@@ -356,21 +357,11 @@ def list_sources() -> list[tuple[str, str]]:
     return [(info.spec, info.label) for info in list_source_infos()]
 
 
-def resolve_source(spec: str, fps: int = SCREEN_FPS) -> CaptureTarget:
-    """Open-ready capture for a source spec: ``window:<handle>``, or the main display (also what a
-    window that is gone, or a spec saved by an older version, falls back to)."""
-    base = {"framerate": str(fps), "draw_mouse": "1"}
-    if spec.startswith("window:"):
-        try:
-            hwnd = int(spec[7:])
-            if any(h == hwnd for h, _ in list_windows()):
-                return CaptureTarget(f"hwnd=0x{hwnd:x}", base, f"window {hwnd}")
-        except ValueError:
-            pass
-        log.warning("Window %s is gone: showing the main display", spec[7:])
+def desktop_target(fps: int = SCREEN_FPS) -> CaptureTarget:
+    """What to open to capture the main display through GDI."""
     d = list_displays()[0]
-    return CaptureTarget("desktop", {**base, "video_size": f"{d.width}x{d.height}", "offset_x": str(d.x),
-                                     "offset_y": str(d.y)}, "main display")
+    return CaptureTarget("desktop", {"framerate": str(fps), "draw_mouse": "1", "video_size": f"{d.width}x{d.height}",
+                                     "offset_x": str(d.x), "offset_y": str(d.y)}, "main display")
 
 
 def gpu_capture_graph(output: int, fps: int) -> av.filter.Graph:
@@ -382,15 +373,19 @@ def gpu_capture_graph(output: int, fps: int) -> av.filter.Graph:
     return graph
 
 
-def window_handle(spec: str) -> int | None:
-    """The handle when ``spec`` names a window that is still open, else None."""
+def window_id(spec: str) -> int | None:
+    """The handle in a ``window:<handle>`` spec (0, which is no window, if it is malformed); None for a display."""
     if not spec.startswith("window:"):
         return None
     try:
-        hwnd = int(spec[7:])
+        return int(spec[7:])
     except ValueError:
-        return None
-    return hwnd if any(h == hwnd for h, _ in list_windows()) else None
+        return 0
+
+
+def window_exists(spec: str) -> bool:
+    """Whether the window ``spec`` names is still there, even if minimised."""
+    return bool(ctypes.windll.user32.IsWindow(window_id(spec) or 0))
 
 
 # ---------------------------------------------------------------- encoder
@@ -548,6 +543,7 @@ class ScreenMirror:
         self.frames_held = 0              # not encoded because the network was behind
         self.encode_ms = 0.0              # smoothed time to convert + encode one frame
         self.level = 0                    # how far the quality has been lowered (0 = as chosen)
+        self.nothing_to_show = False      # the chosen window is closed or hidden: the picture is black
         self.error: str | None = None
         self._adapter = Adapter(fps) if self.options.adapt else None
         self._stop = threading.Event()
@@ -614,7 +610,7 @@ class ScreenMirror:
                 yield first
                 while True:                     # an error here (display mode, UAC prompt) reopens the capture
                     yield graph.pull()
-        target = resolve_source(self.options.source, self.fps)
+        target = desktop_target(self.fps)
         log.info("Capturing %s (GDI)", target.label)
         container = av.open(target.name, format="gdigrab", options=target.options)
         try:
@@ -634,29 +630,43 @@ class ScreenMirror:
                 except queue.Empty:
                     pass
 
+    def _blank(self) -> av.VideoFrame:
+        return av.VideoFrame.from_ndarray(np.zeros((self.height, self.width, 4), np.uint8), format="bgra")
+
     def _window_frames(self, hwnd: int):
         """Frames of one window, taken with PrintWindow: unlike FFmpeg's window grab it also works
-        for apps drawn by the graphics card (browsers, editors), which would come out black. A window
-        that won't draw falls back to its patch of the screen; a minimised one repeats its last picture."""
+        for apps drawn by the graphics card (browsers, editors), which would come out black.
+
+        Someone who picked a window did not agree to show the rest of the screen, so this never turns into the
+        display: a minimised window repeats its last picture, and one that is closed or hidden (many apps hide in
+        the tray instead of closing) shows black. Only a window that never drew itself uses its patch of the screen."""
         user32 = ctypes.windll.user32
         period = 1.0 / self.fps
         next_at = time.perf_counter()
         last: av.VideoFrame | None = None
+        drew_itself = closed = False
+        drawn_at = 0.0
         while not self._stop.is_set() and not self._reopen.is_set():
-            if not user32.IsWindow(hwnd):
-                raise RuntimeError("the window was closed")
-            frame = None
-            if not user32.IsIconic(hwnd):
+            closed = closed or not user32.IsWindow(hwnd)     # for good: Windows can give the handle to another window
+            gone = closed or not user32.IsWindowVisible(hwnd)
+            if gone != self.nothing_to_show:
+                self.nothing_to_show = gone
+                log.info("The window is %s", "closed" if closed else "hidden" if gone else "back")
+            if gone:
+                last = None
+            elif not user32.IsIconic(hwnd):
                 x, y, w, h = window_rect(hwnd)
-                pixels = window_pixels(hwnd, w, h) or region_pixels(x, y, w, h)
+                pixels = window_pixels(hwnd, w, h)
                 if pixels is not None:
-                    frame = av.VideoFrame.from_ndarray(np.frombuffer(pixels, np.uint8).reshape(h, w, 4),
-                                                       format="bgra")
-            frame = frame or last
-            if frame is not None:
-                last = frame
-                yield frame
-            next_at += period
+                    drew_itself, drawn_at = True, time.perf_counter()
+                elif not drew_itself:
+                    pixels = region_pixels(x, y, w, h)
+                elif time.perf_counter() - drawn_at > WINDOW_BLANK_AFTER:
+                    last = None                              # it really is black (or stopped drawing)
+                if pixels is not None:
+                    last = av.VideoFrame.from_ndarray(np.frombuffer(pixels, np.uint8).reshape(h, w, 4), format="bgra")
+            yield last or self._blank()
+            next_at += 0.2 if gone else period
             wait = next_at - time.perf_counter()
             if wait > 0:
                 time.sleep(wait)
@@ -668,7 +678,8 @@ class ScreenMirror:
         while not self._stop.is_set():
             frames = None
             try:
-                hwnd = window_handle(self.options.source)
+                hwnd = window_id(self.options.source)
+                self.nothing_to_show = False
                 if hwnd is not None:
                     log.info("Capturing window %d", hwnd)
                     frames = self._window_frames(hwnd)

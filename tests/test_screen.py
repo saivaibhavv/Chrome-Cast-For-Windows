@@ -241,11 +241,13 @@ def test_displays_and_sources_are_listed():
     assert len({spec for spec, _ in sources}) == len(sources)
 
 
-def test_missing_windows_and_displays_fall_back_to_the_main_display():
-    main = sc.resolve_source("display:primary")
+def test_only_a_window_spec_is_captured_as_a_window():
+    main = sc.desktop_target()
     assert main.name == "desktop" and "video_size" in main.options and main.options["offset_x"] == "0"
-    for spec in ("window:12345678", "window:abc", "display:\\\\.\\DISPLAY99", "all", "nonsense"):
-        assert sc.resolve_source(spec).options == main.options
+    assert sc.window_id("window:1234") == 1234
+    assert sc.window_id("window:abc") == 0                    # still a window (that isn't there), never the display
+    for spec in ("display:primary", "display:\\\\.\\DISPLAY99", "all", "nonsense"):
+        assert sc.window_id(spec) is None
 
 
 def test_codec_preference_always_keeps_a_fallback():
@@ -303,8 +305,11 @@ def test_source_infos_describe_displays_and_windows():
 
 
 class _FakeUser32:
-    def __init__(self, iconic=False, alive=True):
-        self.iconic, self.alive = iconic, alive
+    def __init__(self, iconic=False, alive=True, visible=True):
+        self.iconic, self.alive, self.visible = iconic, alive, visible
+
+    def IsWindowVisible(self, _hwnd):
+        return self.visible
 
     def IsWindow(self, _hwnd):
         return self.alive
@@ -335,10 +340,60 @@ def test_window_frames_fall_back_to_the_screen_patch_when_it_will_not_draw(monke
     assert next(m._window_frames(1234)).to_ndarray().tobytes() == b"\x07" * 32
 
 
-def test_window_frames_stop_when_the_window_closes(monkeypatch):
-    m = _window_mirror(monkeypatch, _FakeUser32(alive=False), b"\x01" * 32, None)
-    with pytest.raises(RuntimeError):
-        next(m._window_frames(1234))
+def _is_black(frame):
+    return (frame.width, frame.height) == (1280, 720) and not frame.to_ndarray().any()
+
+
+def test_a_closed_window_turns_black_and_stays_black(monkeypatch):
+    """Never the rest of the screen, and not another window that is given the same handle later."""
+    user32 = _FakeUser32()
+    m = _window_mirror(monkeypatch, user32, b"\x01" * 32, b"\xff" * 32)
+    frames = m._window_frames(1234)
+    assert not _is_black(next(frames)) and not m.nothing_to_show
+    user32.alive = False
+    assert _is_black(next(frames)) and m.nothing_to_show
+    user32.alive = True
+    assert _is_black(next(frames)) and m.nothing_to_show
+
+
+def test_a_window_hidden_in_the_tray_is_black_until_it_is_back(monkeypatch):
+    user32 = _FakeUser32(visible=False)
+    m = _window_mirror(monkeypatch, user32, None, b"\xff" * 32)      # it won't draw, and the desktop is behind it
+    frames = m._window_frames(1234)
+    assert _is_black(next(frames)) and m.nothing_to_show
+    user32.visible = True
+    assert not _is_black(next(frames)) and not m.nothing_to_show
+
+
+def test_a_minimised_window_keeps_its_last_picture(monkeypatch):
+    user32 = _FakeUser32()
+    m = _window_mirror(monkeypatch, user32, b"\x01" * 32, b"\xff" * 32)
+    frames = m._window_frames(1234)
+    next(frames)
+    user32.iconic = True
+    assert next(frames).to_ndarray().tobytes() == b"\x01" * 32 and not m.nothing_to_show
+    assert _is_black(next(_window_mirror(monkeypatch, user32, None, b"\xff" * 32)._window_frames(1234)))
+
+
+def test_a_window_that_stops_drawing_never_uncovers_the_screen(monkeypatch):
+    """While it closes, a window stops drawing before it is gone: what is behind it must not flash up."""
+    m = _window_mirror(monkeypatch, _FakeUser32(), b"\x01" * 32, b"\xff" * 32)
+    monkeypatch.setattr(sc, "WINDOW_BLANK_AFTER", 0.05)
+    frames = m._window_frames(1234)
+    next(frames)
+    monkeypatch.setattr(sc, "window_pixels", lambda *_a: None)
+    assert next(frames).to_ndarray().tobytes() == b"\x01" * 32
+    time.sleep(0.06)
+    assert _is_black(next(frames))
+
+
+def test_a_closed_window_never_opens_the_display_capture(monkeypatch):
+    m = sc.ScreenMirror(object(), "vp8", 1280, 720, 30, 1_000_000, sc.ScreenOptions(source="window:0"))
+    monkeypatch.setattr(m, "_desktop_frames", lambda: pytest.fail("captured the whole screen"))
+    got = []
+    monkeypatch.setattr(m, "_put_latest", lambda item: (got.append(item[0]), m._stop.set()))
+    m._capture_loop()
+    assert _is_black(got[0]) and m.nothing_to_show
 
 
 def test_the_last_picture_is_repeated_while_the_capture_is_interrupted():

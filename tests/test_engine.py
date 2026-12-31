@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import time
 import types
 
 import pytest
@@ -176,6 +177,7 @@ def test_mute_held_by_a_running_copy_is_left_alone(tmp_path, monkeypatch, pc):
 # ------------------------------------------------------- changing settings while casting
 class FakeScreen:
     level = 0
+    nothing_to_show = False
     width, height = 1920, 1080
 
     def __init__(self):
@@ -449,3 +451,14 @@ def test_discovery_is_repeated_until_a_speaker_shows_up(tmp_path, monkeypatch, p
         clock.now += 0.25
         eng._tick_search(clock.now)
     assert len(refreshes) == count
+
+
+def test_the_user_is_told_when_the_chosen_window_is_gone(tmp_path, monkeypatch, pc):
+    eng = casting_engine(tmp_path, monkeypatch)
+    monkeypatch.setattr(eng, "_check_stream", lambda now: None)
+    monkeypatch.setattr(eng, "_check_capture_device", lambda: None)
+    eng._screen.nothing_to_show = True
+    eng._tick(time.monotonic())
+    eng._tick(time.monotonic())
+    told = [d["message"] for k, d in eng.events if k == "status"]
+    assert len(told) == 1 and "closed or hidden" in told[0]

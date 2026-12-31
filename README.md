@@ -41,7 +41,7 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 
 ## Features
 
-- **Show your screen on a TV or set-top box**, with sound and in sync. Mirror your main screen or just one window (pick it from a picture grid, like Alt+Tab), choose the resolution (Auto matches your PC's screen; up to 4K), how it fits the TV (fit, fill or stretch) and an edge margin for devices that cut off the edges. *Adapt to my network* lowers the quality by itself when Wi-Fi struggles. Advanced settings cover frame rate up to 60, bitrate up to 60 Mbit/s and VP8 or H.264. Everything can be changed while casting. Speakers just get the sound.
+- **Show your screen on a TV or set-top box**, with sound and in sync. Mirror your main screen or just one window (pick it from a picture grid, like Alt+Tab; if that window closes, the TV goes black instead of showing the rest of your screen), choose the resolution (Auto matches your PC's screen; up to 4K), how it fits the TV (fit, fill or stretch) and an edge margin for devices that cut off the edges. *Adapt to my network* lowers the quality by itself when Wi-Fi struggles. Advanced settings cover frame rate up to 60, bitrate up to 60 Mbit/s and VP8 or H.264. Everything can be changed while casting. Speakers just get the sound.
 - **All system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
 - **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
 - **Real output-level meter**, speaker volume, and an option to **mute the PC while casting** so you don't hear an echo.

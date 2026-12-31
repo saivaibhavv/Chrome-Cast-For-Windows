@@ -31,6 +31,8 @@ For GUI scripts without a visible window, set `QT_QPA_PLATFORM=offscreen`.
 - **Local port.** Streams reuse one UDP port, because receivers stay bound to the last sender address for about 15 s.
 - **Theme.** Read `theme.X` while painting. A widget that stores a colour, pixmap or stylesheet needs `retheme()`,
   or it keeps the old colours when the theme is switched.
+- **Window mirroring is a privacy promise.** When the chosen window is closed, hidden or can't be drawn, show black;
+  never fall back to the display.
 - **Settings.** Every key needs a default in `settings.DEFAULTS`; unknown keys are dropped on load.
 
 ## Working here

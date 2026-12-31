@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
 ### Added
 - **Theme setting.** Settings › General has *Theme*: System (follows Windows), Light or Dark. It switches at once,
   and System now follows Windows while the app is running, not only when it starts.
@@ -25,6 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Screen options can be changed as soon as *Show my screen* is turned on during a cast.
 
 ### Fixed
+- **Showing one window never turns into showing your whole screen.** If the window is closed or hides in the tray,
+  the TV shows black until you pick something else or the window is back, and the app tells you. Before, it switched
+  to the main display, also when you changed a setting while the window was minimised.
 - **Reconnecting.** After a Wi-Fi drop, sleep or a speaker restart, the app waits for the connection to come back
   (up to 10 minutes) instead of using up its retries within seconds. It no longer mistakes a network loss for
   someone stopping the cast, or two losses in a row for another device taking over.
@@ -153,7 +158,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.0
 [1.5.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.5.0
 [1.4.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.1
 [1.4.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.0
