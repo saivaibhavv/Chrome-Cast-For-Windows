@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.2] - 2027-01-01
+
+### Fixed
+- **Changing the screen settings while casting no longer breaks the sound.** After a change, or any reconnect, the
+  sound and the picture were started on different clocks, so the TV held the sound back ("The sound got stuck") and
+  kept reconnecting. Both now start together, every time.
+- After a change the screen was captured the slow way until the app was restarted. It stays on the graphics card now.
+- Changing the resolution or the main display in Windows while casting is picked up within a second or so,
+  and the picture size follows if the change lasts.
+
+### Changed
+- Frame rate, video bitrate, fit, edge margin and *Adapt to my network* change while the stream runs, without the
+  pause of a new one. Only another picture size, codec or delay still needs that.
+- A resolution taller than your PC's screen is no longer sent enlarged, which only cost time and bandwidth; the
+  setting says so. *Ignore the device's limits* sends what you choose, unless the TV turns out not to keep up.
+- With the screen shown, the delay can now go down to 0.3 s instead of 0.4 s. If that breaks down, the app goes back
+  to 0.4 s by itself.
+- A device that accepts H.264 but doesn't play it gets VP8 after a few seconds, instead of endless reconnecting.
+- If this PC can't encode the chosen frame rate in time, it sends fewer pictures instead of falling behind.
+- If the TV can't keep up, the app switches to a lower frame rate or a smaller picture instead of retrying the same.
+
 ## [1.6.1] - 2026-12-31
 
 ### Fixed
@@ -163,7 +184,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.2
 [1.6.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.1
 [1.6.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.0
 [1.5.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.5.0
