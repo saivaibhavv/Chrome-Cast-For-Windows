@@ -13,11 +13,13 @@ options (``ScreenOptions``).
 from __future__ import annotations
 
 import ctypes
+import gc
 import logging
 import os
 import queue
 import threading
 import time
+from collections import deque
 from ctypes import wintypes
 from dataclasses import dataclass
 from fractions import Fraction
@@ -26,17 +28,20 @@ import av
 import numpy as np
 
 from .dxgi import output_index
-from .streaming import VIDEO_RATE, CastStreamingSender
+from .streaming import VIDEO_RATE, CastStreamingSender, Timeline
 from .thumbnails import region_pixels, window_pixels
 
 log = logging.getLogger(__name__)
 
 SCREEN_FPS = 30
-SCREEN_MIN_DELAY_MS = 400        # picture + sound share one buffer; video needs more than audio alone
+SCREEN_MIN_DELAY_MS = 300        # picture + sound share one buffer; video needs more than audio alone. (On a TV
+                                 # over Wi-Fi, 200 ms lost sound at 60 fps.)
+SCREEN_SAFE_DELAY_MS = 400       # used once a stream with a shorter one broke down
 KEYFRAME_SECONDS = 30            # a spare key frame now and then; a receiver that needs one asks for it
 MIN_KEYFRAME_GAP = 0.5           # ...and at most this often when one is requested (they are large)
 WINDOW_BLANK_AFTER = 0.5          # a window that stops drawing keeps its last picture this long, then shows black
 RECOVER_AFTER = 0.5              # pause before reopening the capture after it fails
+DISPLAY_CHECK_EVERY = 1.0        # look this often whether the main display changed (resolution, docking, rotation)
 AUTO_HEIGHT = 1080               # "Auto" never goes above this (4K needs a fast PC: pick it by hand)
 AUTO_MIN_HEIGHT = 480            # ...or below this
 
@@ -79,7 +84,12 @@ ADAPT_MAX_GOOD_TICKS = 240       # ...doubling up to this each time stepping up 
 ADAPT_PROBE_TICKS = 20           # trouble this soon after stepping up means it was too much
 ADAPT_BACKLOG = 0.5              # share of the delay left unacknowledged that counts as trouble
 ADAPT_RESENT = 0.08              # share of packets sent again that counts as trouble
-ADAPT_SLOW_ENCODER = 0.85        # share of the time between frames spent encoding that counts as trouble
+
+# A PC that can't encode every picture in time sends fewer of them: a lower bitrate would hardly help it.
+FPS_STEPS = (60, 30, 24, 20, 15, 10)
+ENCODER_BUSY = 0.85              # share of the time between pictures spent encoding that is too much...
+ENCODER_EASY = 0.6               # ...and that leaves room for the next higher rate
+GPU_CAPTURE_TRIES = 3            # the graphics card may still be letting go of the last capture
 
 CODEC_NAMES = {"h264": "libx264", "vp8": "libvpx"}
 CODEC_OPTIONS = {
@@ -124,6 +134,12 @@ def auto_height() -> int:
     """Picture height for "Auto": the PC screen's own. Enlarging it here would only cost bandwidth, the TV
     does that itself."""
     return min(AUTO_HEIGHT, max(AUTO_MIN_HEIGHT, primary_screen_size()[1]))
+
+
+def screen_height_limit() -> int:
+    """A picture taller than the PC's own screen shows nothing more: it only takes longer to encode, send and
+    decode, and the TV enlarges it just as well."""
+    return max(AUTO_MIN_HEIGHT, primary_screen_size()[1])
 
 
 def limit_bitrate(bitrate: int, answer: dict | None) -> int:
@@ -462,7 +478,7 @@ class VideoEncoder:
 
 # ------------------------------------------------------------------ adapt
 class Adapter:
-    """Steps the quality down the ladder while the network (or this PC) can't keep up, and back up after
+    """Steps the quality down the ladder while the network can't keep up, and back up after
     a calm spell. A step up that brings the trouble back is tried again later and later, so the picture
     settles instead of swinging. Fed once a second."""
 
@@ -477,16 +493,15 @@ class Adapter:
         self._last_resent = 0
         self._last_sent = 0
 
-    def update(self, lost: int, resent: int = 0, sent: int = 0, backlog: float = 0.0,
-               encoder_load: float = 0.0) -> int | None:
+    def update(self, lost: int, resent: int = 0, sent: int = 0, backlog: float = 0.0) -> int | None:
         """``lost`` (frames dropped or skipped, sound included), ``resent`` and ``sent`` (packets) are
-        running totals; ``backlog`` is the unacknowledged share of the delay and ``encoder_load`` the share
-        of the time spent encoding. Returns the new level when it changed."""
+        running totals; ``backlog`` is the unacknowledged share of the delay. Returns the new level when it
+        changed."""
         new_lost, new_resent, new_sent = lost - self._last_lost, resent - self._last_resent, sent - self._last_sent
         self._last_lost, self._last_resent, self._last_sent = lost, resent, sent
         self._since_up += 1
         severe = new_lost > self.fps / 3
-        trouble = (severe or new_lost > 0 or backlog > ADAPT_BACKLOG or encoder_load > ADAPT_SLOW_ENCODER
+        trouble = (severe or new_lost > 0 or backlog > ADAPT_BACKLOG
                    or new_resent > max(5, new_sent * ADAPT_RESENT))
         if trouble:
             self._good = 0
@@ -526,13 +541,43 @@ class FramePacer:
         return True
 
 
+class FpsLimiter:
+    """The highest frame rate this PC can encode in time. Fed once a second."""
+
+    def __init__(self):
+        self.limit = FPS_STEPS[0]
+        self._busy = self._easy = 0
+
+    def update(self, encode_ms: float, fps: float) -> bool:
+        """``fps``: the rate being sent. True when ``limit`` changed."""
+        if not encode_ms:
+            return False
+        self._busy = self._busy + 1 if encode_ms * fps / 1000 > ENCODER_BUSY else 0
+        higher = min((s for s in FPS_STEPS if s > self.limit), default=None)
+        easy = higher is not None and encode_ms * higher / 1000 < ENCODER_EASY
+        self._easy = self._easy + 1 if easy else 0
+        if self._busy >= 2:
+            self._busy = 0
+            lower = max((s for s in FPS_STEPS if s < fps), default=None)
+            if lower is not None:
+                self.limit = lower
+                return True
+        elif self._easy >= ADAPT_GOOD_TICKS:
+            self._easy = 0
+            self.limit = higher
+            return True
+        return False
+
+
 class ScreenMirror:
     """Captures the chosen source and sends it on a video ``CastStreamingSender``."""
 
     def __init__(self, sender: CastStreamingSender, codec: str, width: int, height: int,
                  fps: int = SCREEN_FPS, bitrate: int = 8_000_000, options: ScreenOptions | None = None,
-                 audio: CastStreamingSender | None = None):
-        """``audio``: the sound's stream; trouble there also lowers the picture quality."""
+                 audio: CastStreamingSender | None = None, timeline: Timeline | None = None):
+        """``audio``: the sound's stream; trouble there also lowers the picture quality. ``timeline``: shared
+        with the sound, so both play in step."""
+        self.timeline = timeline or Timeline()
         self.sender = sender
         self.audio = audio
         self.codec = codec
@@ -541,7 +586,8 @@ class ScreenMirror:
         self.frames_encoded = 0
         self.frames_skipped = 0           # grabbed but dropped because the encoder was behind
         self.frames_held = 0              # not encoded because the network was behind
-        self.encode_ms = 0.0              # smoothed time to convert + encode one frame
+        self.encode_ms = 0.0              # typical time to convert + encode one frame
+        self._encode_times: deque[float] = deque(maxlen=31)
         self.level = 0                    # how far the quality has been lowered (0 = as chosen)
         self.nothing_to_show = False      # the chosen window is closed or hidden: the picture is black
         self.error: str | None = None
@@ -552,11 +598,15 @@ class ScreenMirror:
         self._frames: queue.Queue = queue.Queue(maxsize=1)
         self._reopen = threading.Event()      # the source changed: reopen the capture
         self._rebuild = threading.Event()     # fit/margin changed: rebuild the encoder
-        self._t0: float | None = None
+        self._limiter = FpsLimiter()
 
     @property
     def current_bitrate(self) -> int:
         return int(self.bitrate * ADAPT_LADDER[self.level][0])
+
+    @property
+    def current_fps(self) -> float:
+        return min(self.fps * ADAPT_LADDER[self.level][1], self._limiter.limit)
 
     def start(self) -> None:
         # Grabbing and encoding run side by side (both release the interpreter lock), so a slow
@@ -590,6 +640,19 @@ class ScreenMirror:
         if (options.fit, options.margin) != (old.fit, old.margin):
             self._rebuild.set()
 
+    def retune(self, fps: int, bitrate: int) -> None:
+        """Change the frame rate and bitrate without a new stream: receivers take the pictures as they come."""
+        if (fps, bitrate) == (self.fps, self.bitrate):
+            return
+        log.info("Now %d fps, %.1f Mbit/s", fps, bitrate / 1e6)
+        reopen = fps != self.fps                 # the capture delivers at this rate
+        self.fps, self.bitrate = fps, bitrate
+        if self._adapter is not None:
+            self._adapter.fps = fps
+        self._rebuild.set()
+        if reopen:
+            self._reopen.set()
+
     def _new_encoder(self) -> VideoEncoder:
         return VideoEncoder(self.codec, self.width, self.height, self.fps, self.current_bitrate,
                             self.options.margin, self.options.fit)
@@ -599,17 +662,24 @@ class ScreenMirror:
         steadier), else through GDI."""
         display = list_displays()[0]
         index = output_index(display.device)
-        if index is not None:
+        for left in range(GPU_CAPTURE_TRIES if index is not None else 0, 0, -1):
+            graph = None
             try:
                 graph = gpu_capture_graph(index, self.fps)
                 first = graph.pull()
             except Exception as e:
-                log.info("GPU screen capture unavailable, using GDI: %s", e)
+                graph = None
+                if left == 1:
+                    log.info("GPU screen capture unavailable, using GDI: %s", e)
+                    break
             else:
                 log.info("Capturing main display (GPU)")
                 yield first
                 while True:                     # an error here (display mode, UAC prompt) reopens the capture
                     yield graph.pull()
+            gc.collect()
+            if self._stop.wait(0.2):
+                return
         target = desktop_target(self.fps)
         log.info("Capturing %s (GDI)", target.label)
         container = av.open(target.name, format="gdigrab", options=target.options)
@@ -677,6 +747,7 @@ class ScreenMirror:
         failures = 0
         while not self._stop.is_set():
             frames = None
+            moved = False
             try:
                 hwnd = window_id(self.options.source)
                 self.nothing_to_show = False
@@ -684,10 +755,20 @@ class ScreenMirror:
                     log.info("Capturing window %d", hwnd)
                     frames = self._window_frames(hwnd)
                 else:
+                    display = list_displays()[0]
+                    check_at = time.perf_counter() + DISPLAY_CHECK_EVERY
                     frames = self._desktop_frames()
                 for frame in frames:
                     if self._stop.is_set() or self._reopen.is_set():
                         break
+                    if hwnd is None and time.perf_counter() >= check_at:
+                        # Neither way of capturing notices by itself: it would go on showing the old area.
+                        check_at = time.perf_counter() + DISPLAY_CHECK_EVERY
+                        now = list_displays()[0]
+                        if now != display:
+                            log.info("The main display changed to %dx%d", now.width, now.height)
+                            moved = True
+                            break
                     failures = 0
                     self._put_latest((frame, time.perf_counter()))
             except Exception as e:
@@ -700,26 +781,39 @@ class ScreenMirror:
             finally:
                 if frames is not None:
                     frames.close()
+                    frames = frame = None
+                    # Windows allows one GPU capture of a display per program, and PyAV's filter graphs are
+                    # reference cycles: until this one is collected, the next capture would fail.
+                    gc.collect()
             if self._reopen.is_set():             # switching source: no pause needed
                 self._reopen.clear()
                 continue
-            self._stop.wait(RECOVER_AFTER)
+            if not moved:
+                self._stop.wait(RECOVER_AFTER)
 
     def _adapt(self) -> bool:
-        """Once a second: lower or raise the quality if needed. True when it changed."""
+        """Once a second: lower or raise the frame rate (for this PC) and the quality (for the network) if
+        needed. True when the encoder has to be rebuilt."""
+        if self._limiter.update(self.encode_ms, self.current_fps):
+            log.info("Encoding takes %.0f ms a picture: now up to %d fps", self.encode_ms, self._limiter.limit)
+        if self._adapter is None:
+            return False
         streams = [s for s in (self.sender, self.audio) if s is not None]
-        fps = self.fps * ADAPT_LADDER[self.level][1]
         changed = self._adapter.update(
             lost=self.frames_held + sum(s.frames_dropped for s in streams),
             resent=sum(s.retransmits for s in streams), sent=sum(s.packets_sent for s in streams),
-            backlog=max(s.backlog() / s.target_delay for s in streams), encoder_load=self.encode_ms * fps / 1000)
+            backlog=max(s.backlog() / s.target_delay for s in streams))
         if changed is None:
             return False
         self.level = changed
-        self.encode_ms = 0.0
         log.info("Screen quality level %d: %.1f Mbit/s, %.0f fps", changed, self.current_bitrate / 1e6,
-                 self.fps * ADAPT_LADDER[changed][1])
+                 self.current_fps)
         return True
+
+    def _note_encode_time(self, ms: float) -> None:
+        """The median: one picture held up while the PC froze says nothing about the frame rate it can manage."""
+        self._encode_times.append(ms)
+        self.encode_ms = sorted(self._encode_times)[len(self._encode_times) // 2]
 
     def _encode_loop(self) -> None:
         encoder = self._new_encoder()
@@ -741,15 +835,15 @@ class ScreenMirror:
                 if self._rebuild.is_set():
                     self._rebuild.clear()
                     encoder = self._new_encoder()
-                if self._adapter and captured_at >= next_adapt:
+                if captured_at >= next_adapt:
                     next_adapt = captured_at + 1
                     if self._adapt():
                         encoder = self._new_encoder()
-                if not pacer.wants(captured_at, self.fps * ADAPT_LADDER[self.level][1]):
+                if not pacer.wants(captured_at, self.current_fps):
                     continue
-                if self._t0 is None:
-                    self._t0 = captured_at
-                rtp_ts = round((captured_at - self._t0) * VIDEO_RATE)
+                rtp_ts = round((captured_at - self.timeline.begin(captured_at)) * VIDEO_RATE)
+                if rtp_ts < 0:                        # grabbed just before the sound started
+                    continue
                 if self.sender.congested(rtp_ts):
                     self.frames_held += 1
                     continue
@@ -762,8 +856,7 @@ class ScreenMirror:
                         last_key = captured_at
                     self.sender.send_frame(data, rtp_ts, captured_at, key=key)
                 self.frames_encoded += 1
-                took = (time.perf_counter() - started) * 1000
-                self.encode_ms = took if not self.encode_ms else self.encode_ms * 0.95 + took * 0.05
+                self._note_encode_time((time.perf_counter() - started) * 1000)
             except Exception:
                 log.exception("Encoding the screen failed")
                 self._stop.wait(RECOVER_AFTER)

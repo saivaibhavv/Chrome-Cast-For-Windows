@@ -153,7 +153,7 @@ def test_clicking_the_settings_controls_drives_what_is_cast(app, win):
     win.screen_switch.setChecked(True)
     chips = win.screen_height_box
     rects, _ = chips._layout(chips.width())
-    click(chips, *rects[chips.items.index(("1080p", "sharp", ""))].center().toTuple())
+    click(chips, *rects[[item[0] for item in chips.items].index("1080p")].center().toTuple())
     assert win.settings["screen_height"] == 1080 and chips.currentText() == "1080p"
     click(win.fit_box, win.fit_box._card(2).center().x())           # the Stretch card
     assert win.settings["screen_fit"] == "stretch"
@@ -170,6 +170,17 @@ def test_clicking_the_settings_controls_drives_what_is_cast(app, win):
     (args, _kw), = started
     assert args[2] == 32000 and args[3] == 400                      # bitrate, delay
     assert "Very weak" in win.quality_box.currentText() and "32 kbps" in win.activity.detail.text()
+
+
+def test_sizes_taller_than_the_screen_say_what_is_sent(win, monkeypatch):
+    from chromecast_audio import gui
+
+    monkeypatch.setattr(gui, "screen_height_limit", lambda: 768)
+    win._sync_height_help()
+    help_for = {title: sub for title, sub, _picture in win.screen_height_box.items}
+    assert "768p" in help_for["1080p"] and "768p" in help_for["4K"] and "768p" not in help_for["720p"]
+    win.limits_switch.setChecked(True)                              # sent as chosen
+    assert not any("768p" in sub for _title, sub, _picture in win.screen_height_box.items)
 
 
 def test_casting_opens_the_insights_and_feeds_them_each_second(win):

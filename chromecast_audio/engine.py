@@ -13,7 +13,6 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import replace
 
 import numpy as np
 
@@ -25,6 +24,7 @@ from .screen import (
     CODEC_PREFERENCE,
     SCREEN_FPS,
     SCREEN_MIN_DELAY_MS,
+    SCREEN_SAFE_DELAY_MS,
     ScreenMirror,
     ScreenOptions,
     auto_height,
@@ -32,6 +32,7 @@ from .screen import (
     canvas_size,
     fit_to_display,
     limit_bitrate,
+    screen_height_limit,
 )
 from .settings import Settings
 from .streaming import (
@@ -44,6 +45,7 @@ from .streaming import (
     NoScreenError,
     OpusEncoder,
     StreamConfig,
+    Timeline,
     VideoConfig,
 )
 
@@ -72,6 +74,10 @@ RECONNECT_EVERY = 12.0          # ...with a fresh connection this often
 SLEEP_GAP = 5.0                 # the control loop standing still for this long means the PC was asleep
 CODEC_CRASH_WINDOW = 15.0       # a receiver closing this soon after an H.264 stream starts can't play it
 CAPTURE_GIVE_UP = 20.0          # seconds without any usable audio device before giving up
+WAIT_FOR_PICTURE = 2.0          # the sound starts with the first picture, or alone after this long
+SOUND_WINDOW = 8                # seconds over which the sound's losses are judged...
+SOUND_STARVED = 0.25            # ...and the share lost that means the device can't keep up with the picture
+LIGHTER_HEIGHTS = (1080, 720, 480)   # picture sizes to try, in turn, on a device that can't keep up
 APPLY_SETTLE = 0.4              # changes made this close together share one new stream
 HEALTH_LOG_EVERY = 15.0
 SEARCH_AGAIN_AFTER = (10.0, 20.0, 40.0, 60.0)   # no speaker found: look again on new sockets, less and less often
@@ -110,6 +116,7 @@ class Engine:
         self._screen: ScreenMirror | None = None
         self._encoder: OpusEncoder | None = None
         self._clock: FrameClock | None = None
+        self._sound_lock = threading.Lock()      # sender, encoder and clock change together
         self._capture: LoopbackCapture | None = None
         self._pcm: queue.Queue = queue.Queue(maxsize=500)
         # Recent output levels (one RMS value per ~10 ms chunk), read by the UI's level meter.
@@ -229,6 +236,13 @@ class Engine:
         self._hint_shown = False
         self._no_screen = False          # the device can't show a screen: only the sound is sent
         self._codec = ""                 # video codec in use
+        self._answer: dict | None = None # what the device said about its display
+        self._cap: tuple[int, int] | None = None   # tallest picture and highest rate the device keeps up with
+        self._play_safe = False          # a stream with a picture broke down: use the longer delay
+        self._no_h264 = False            # the device accepted H.264 but could not play it
+        self._stalls = 0                 # times the sound got stuck since the stream was last stable
+        self._sound_log: deque[tuple[int, int]] = deque(maxlen=SOUND_WINDOW + 1)   # (sent, dropped) each second
+        self._next_sound_check = 0.0
         self._our_app: str | None = None # receiver app session we started, kept across reconnects
         self._next_health_log = 0.0
         self._health = (0, 0, 0)
@@ -406,46 +420,106 @@ class Engine:
     def _negotiate_stream(self) -> None:
         """(Re)launch the receiver app, send an OFFER and start a new RTP stream."""
         sess = self._session
-        cfg = StreamConfig(bitrate=self._opts["bitrate"], target_delay_ms=self._opts["delay_ms"])
         screen: ScreenOptions | None = self._opts.get("screen")
+        cfg = StreamConfig(bitrate=self._opts["bitrate"], target_delay_ms=self._delay_for(self._opts))
         if screen:
-            width, height = canvas_size(screen.height or auto_height())
-            fps = screen.fps or SCREEN_FPS
-            cfg.video = VideoConfig(width, height, fps=fps,
-                                    bitrate=screen.bitrate * 1_000_000 or bitrate_for(width, height, fps),
-                                    codecs=CODEC_PREFERENCE.get(screen.codec, CODEC_PREFERENCE["auto"]))
-            cfg.target_delay_ms = max(cfg.target_delay_ms, SCREEN_MIN_DELAY_MS)
+            width, height, fps, bitrate = self._plan(screen, None)
+            cfg.video = VideoConfig(width, height, fps=fps, bitrate=bitrate,
+                                    codecs=self._codecs(screen))
         self._close_streams()      # frees our fixed local port for the new stream
         self._power.hold(screen=bool(screen))
         got = sess.start_stream(cfg)
         self._codec = got.video_codec or ""
+        self._answer = got.answer
         self._transport = CastTransport()
-        self._sender = CastStreamingSender(sess.host, got.port, cfg, got.audio_ssrc, transport=self._transport)
-        if cfg.video and got.video_codec:
+        with_picture = bool(cfg.video and got.video_codec)
+        timeline = Timeline(WAIT_FOR_PICTURE if with_picture else 0.0)
+        sender = CastStreamingSender(sess.host, got.port, cfg, got.audio_ssrc, transport=self._transport)
+        with self._sound_lock:                  # a new stream counts from 0 again, sound and picture alike
+            self._clock = FrameClock(timeline)
+            self._encoder = OpusEncoder(cfg.bitrate, self._capture.rate if self._capture else SAMPLE_RATE)
+            self._sender = sender
+        if with_picture:
             self._video_sender = CastStreamingSender(sess.host, got.port, cfg, got.video_ssrc,
                                                      transport=self._transport, video=cfg.video)
             # Adapt to the device: never send more than it says it shows or accepts (unless told to).
-            width, height, fps = cfg.video.width, cfg.video.height, cfg.video.fps
-            bitrate = screen.bitrate * 1_000_000
-            if not screen.ignore_limits:
-                width, height, fps = fit_to_display(width, height, fps, got.answer)
-            if not bitrate:
-                bitrate = bitrate_for(width, height, fps)
-            if not screen.ignore_limits:
-                bitrate = limit_bitrate(bitrate, got.answer)
+            width, height, fps, bitrate = self._plan(screen, got.answer)
+            log.info("Device limits: display %s, constraints %s", got.answer.get("display"),
+                     (got.answer.get("constraints") or {}).get("video"))
             self._transport.allow_bitrate(bitrate * PACE_HEADROOM)
             self._screen = ScreenMirror(self._video_sender, got.video_codec, width, height, fps, bitrate,
-                                        screen, audio=self._sender)
+                                        screen, audio=self._sender, timeline=timeline)
             self._screen.start()
             log.info("Showing the screen as %s %dx%d at %d fps (%s)", got.video_codec, width, height, fps,
                      screen.source)
         log.info("Negotiated stream %s:%d -> %s:%d (receiver ssrc %d)", "0.0.0.0",
                  self._sender.sock.getsockname()[1], sess.host, got.port, got.audio_ssrc)
-        self._encoder = OpusEncoder(cfg.bitrate, self._capture.rate if self._capture else SAMPLE_RATE)
         self._stream_started = time.monotonic()
+        self._sound_log.clear()
         self._healthy_since = 0.0
         self._next_health_log = self._stream_started + HEALTH_LOG_EVERY
         self._health = (0, 0, 0)
+
+    def _delay_for(self, opts: dict) -> int:
+        delay = opts["delay_ms"]
+        if not opts.get("screen"):
+            return delay
+        return max(delay, SCREEN_SAFE_DELAY_MS if self._play_safe else SCREEN_MIN_DELAY_MS)
+
+    def _codecs(self, screen: ScreenOptions) -> tuple[str, ...]:
+        return ("vp8",) if self._no_h264 else CODEC_PREFERENCE.get(screen.codec, CODEC_PREFERENCE["auto"])
+
+    def _picture_trouble(self) -> None:
+        """A stream with a picture broke down: don't start the next one the same way."""
+        if self._video_sender is None:
+            return
+        self._play_safe = True
+        if (self._codec == "h264" and self._opts["screen"].codec == "h264"
+                and time.monotonic() - self._stream_started < CODEC_CRASH_WINDOW):
+            log.info("%s accepts H.264 but doesn't play it: using VP8", self.speaker_name)
+            self._no_h264 = True
+
+    def _plan(self, screen: ScreenOptions, answer: dict | None) -> tuple[int, int, int, int]:
+        """(width, height, fps, bitrate) to send for these options to a device that answered ``answer``."""
+        height, fps = screen.height or auto_height(), screen.fps or SCREEN_FPS
+        if not screen.ignore_limits:
+            height = min(height, screen_height_limit())
+        if self._cap is not None:
+            height, fps = min(height, self._cap[0]), min(fps, self._cap[1])
+        width, height = canvas_size(height)
+        if not screen.ignore_limits:
+            width, height, fps = fit_to_display(width, height, fps, answer)
+        bitrate = screen.bitrate * 1_000_000 or bitrate_for(width, height, fps)
+        return width, height, fps, bitrate if screen.ignore_limits else limit_bitrate(bitrate, answer)
+
+    def _lighten_picture(self) -> bool:
+        """The device can't keep up: allow only a lower frame rate, or else a smaller picture, from now on.
+        False when there is nothing lighter."""
+        if self._screen is None:
+            return False
+        height, fps = self._screen.height, self._screen.fps
+        if fps > 30:
+            self._cap = (height, 30)
+        else:
+            lighter = next((h for h in LIGHTER_HEIGHTS if h < height), None)
+            if lighter is None:
+                return False
+            self._cap = (lighter, fps)
+        log.info("%s can't keep up with %dp at %d fps: trying %dp at %d fps", self.speaker_name, height, fps, *self._cap)
+        return True
+
+    def _sound_starved(self, now: float) -> bool:
+        """Whether much of the sound was lost over the last seconds although the picture got through: the
+        device is too busy with the picture to play both."""
+        if self._video_sender is None or now < self._next_sound_check:
+            return False
+        self._next_sound_check = now + 1.0
+        self._sound_log.append((self._sender.frames_sent, self._sender.frames_dropped))
+        if len(self._sound_log) <= SOUND_WINDOW or self._video_sender.seconds_since_progress() > 1.0:
+            return False
+        sent = self._sound_log[-1][0] - self._sound_log[0][0]
+        lost = self._sound_log[-1][1] - self._sound_log[0][1]
+        return lost > SOUND_STARVED * (sent + lost)
 
     def _close_streams(self) -> None:
         screen, self._screen = self._screen, None
@@ -463,8 +537,6 @@ class Engine:
         capture = LoopbackCapture(self._on_pcm, self._opts.get("source", ""))
         capture.start()
         self._capture = capture
-        if self._clock is None:
-            self._clock = FrameClock()
         if self._pump_thread is None:
             self._pump_stop.clear()
             self._pump_thread = threading.Thread(target=self._pump, name="pump", daemon=True)
@@ -489,17 +561,20 @@ class Engine:
                 pcm, captured_at = self._pcm.get(timeout=0.5)
             except queue.Empty:
                 continue
-            sender, encoder, clock, capture = self._sender, self._encoder, self._clock, self._capture
-            if sender is None or encoder is None or clock is None or capture is None:
-                continue
-            self._measure_level(pcm)
-            try:
-                clock.on_capture(len(pcm) / 4 / capture.rate, captured_at)
-                for packet in encoder.encode(pcm):
-                    rtp_ts, ref_time = clock.next_frame()
-                    sender.send_frame(packet, rtp_ts, ref_time)
-            except Exception:
-                log.exception("Encoding/sending failed")
+            with self._sound_lock:
+                sender, encoder, clock, capture = self._sender, self._encoder, self._clock, self._capture
+                if sender is None or encoder is None or clock is None or capture is None:
+                    continue
+                self._measure_level(pcm)
+                if clock.start is None and not clock.timeline.sound_may_start(captured_at):
+                    continue
+                try:
+                    clock.on_capture(len(pcm) / 4 / capture.rate, captured_at)
+                    for packet in encoder.encode(pcm):
+                        rtp_ts, ref_time = clock.next_frame()
+                        sender.send_frame(packet, rtp_ts, ref_time)
+                except Exception:
+                    log.exception("Encoding/sending failed")
 
     def _schedule_retry(self, why: str) -> None:
         if self._retry_at or self._connection_lost:
@@ -581,7 +656,7 @@ class Engine:
     def _tick(self, now: float) -> None:
         if self.state != "casting":
             return
-        if self._screen is not None:
+        if self._screen is not None and not self._retry_at and not self._connection_lost:
             shown = (self._screen.level, self._screen.nothing_to_show)
             if shown != self._shown:
                 self._shown = shown
@@ -629,11 +704,20 @@ class Engine:
             if self._session.connected and not self._session.still_ours and self._session.app_running:
                 self._teardown(f"Another device started casting to {self.speaker_name}.", quit_app=False)
                 return
+            self._picture_trouble()
             self._schedule_retry(f"{self.speaker_name} stopped responding")
         elif (self._video_sender is not None and now - self._stream_started > NO_FEEDBACK_AFTER
               and sound > SOUND_STALLED_AFTER and self._capture is not None):
             self._healthy_since = 0.0
+            self._stalls += 1
+            self._picture_trouble()
+            if self._stalls > 1:                 # the same again would only get stuck again
+                self._lighten_picture()
             self._schedule_retry("The sound got stuck")
+        elif self._sound_starved(now) and self._lighten_picture():
+            self._healthy_since = 0.0
+            self._picture_trouble()
+            self._schedule_retry(f"{self.speaker_name} can't keep up, using a lighter picture")
         elif age < 1.0:
             self._last_audio_ok = now
             if not self._healthy_since:
@@ -645,7 +729,7 @@ class Engine:
                     self._mute_pc()
                 self._status(self._casting_message())
             elif now - self._healthy_since > STABLE_AFTER:
-                self._retries = 0
+                self._retries = self._stalls = 0
         if now >= self._next_health_log:
             self._next_health_log = now + HEALTH_LOG_EVERY
             self._log_health()
@@ -677,8 +761,17 @@ class Engine:
         if reason:
             self._restart_capture(reason)
 
-    # Settings that need a new stream (a new OFFER); everything else about the screen switches live.
-    _STREAM_SCREEN_FIELDS = ("height", "fps", "bitrate", "codec", "ignore_limits")
+    def _needs_new_stream(self, old: dict, new: dict) -> bool:
+        """Only what the device was told in the OFFER needs one: delay, picture size and codec. The rest
+        switches while the stream runs, without a gap."""
+        before, after = old.get("screen"), new.get("screen")
+        if self._delay_for(new) != self._delay_for(old) or (before is None) != (after is None):
+            return True
+        if after is None or self._screen is None:
+            return after != before
+        if after.codec != before.codec and self._codecs(after)[0] != self._codec:
+            return True
+        return self._plan(after, self._answer)[:2] != (self._screen.width, self._screen.height)
 
     def _do_update(self, changes: dict) -> None:
         if self.state != "casting" or self._session is None:
@@ -688,12 +781,15 @@ class Engine:
         old = dict(self._opts)
         new = {**old, **changes}
         old_screen, new_screen = old.get("screen"), new.get("screen")
-        new_stream = (new["delay_ms"] != old["delay_ms"]
-                      or (old_screen is None) != (new_screen is None)
-                      or (new_screen is not None and old_screen is not None and any(
-                          getattr(new_screen, f) != getattr(old_screen, f) for f in self._STREAM_SCREEN_FIELDS)))
         if new == old:
             return
+        if (old_screen and new_screen
+                and (old_screen.height, old_screen.fps) != (new_screen.height, new_screen.fps)):
+            self._cap = None                    # the user wants another size or rate: give it a try
+            self._stalls = 0
+        if new["delay_ms"] != old["delay_ms"]:
+            self._play_safe = False
+        new_stream = self._needs_new_stream(old, new)
         self._opts = new
         if new["source"] != old["source"]:
             self._restart_capture("audio device changed")
@@ -713,6 +809,9 @@ class Engine:
         elif self._screen is not None and new_screen is not None and new_screen != old_screen:
             log.info("Switching the screen on the fly: %s", new_screen)
             self._screen.apply(new_screen)
+            _w, _h, fps, bitrate = self._plan(new_screen, self._answer)
+            self._transport.allow_bitrate(bitrate * PACE_HEADROOM)
+            self._screen.retune(fps, bitrate)
             self._status(self._casting_message())
 
     def _restart_capture(self, reason: str) -> None:
@@ -769,7 +868,7 @@ class Engine:
             return True
         if self._codec == "h264" and time.monotonic() - self._stream_started < CODEC_CRASH_WINDOW:
             log.info("The receiver closed right after an H.264 stream started: using VP8")
-            self._opts = {**self._opts, "screen": replace(self._opts["screen"], codec="vp8")}
+            self._no_h264 = True
             return True
         ages = [s.seconds_since_progress() for s in (self._sender, self._video_sender) if s is not None]
         return min(ages) > 1.5

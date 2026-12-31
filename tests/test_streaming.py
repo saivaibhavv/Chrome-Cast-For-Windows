@@ -186,6 +186,24 @@ def test_frame_clock_continuous_and_gap():
     assert rtp >= 10 * 480 + 0.45 * 48000    # timeline skipped ahead
 
 
+def test_sound_and_picture_count_from_the_same_instant():
+    """Receivers play frames by their RTP time, so a stream that starts later must say so."""
+    line = cs.Timeline(wait_for_picture=60)
+    assert not line.sound_may_start(100.0), "the sound waits for the first picture"
+    assert line.begin(100.5) == 100.5                       # the picture starts the session
+    assert not line.sound_may_start(100.4)
+    assert line.sound_may_start(100.51) and line.begin(100.51) == 100.5
+    clk = cs.FrameClock(line)
+    clk.on_capture(0.01, 100.51)
+    rtp, ref = clk.next_frame()
+    assert rtp == 480 and ref == pytest.approx(100.51)
+    alone = cs.Timeline()                                   # no picture: straight away, from 0
+    assert alone.sound_may_start(5.0)
+    clk = cs.FrameClock(alone)
+    clk.on_capture(0.01, 5.0)
+    assert clk.next_frame()[0] == 0
+
+
 def test_end_to_end_opus_roundtrip(link):
     """Encode a 1 kHz tone, send it, decrypt and decode it like a receiver would."""
     av = pytest.importorskip("av")

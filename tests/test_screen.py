@@ -172,13 +172,101 @@ def test_adapter_reacts_at_once_when_much_is_lost():
     assert Adapter(fps=30).update(lost=15) == 1
 
 
-def test_adapter_reacts_to_backlog_resends_and_a_slow_pc():
+def test_adapter_reacts_to_backlog_and_resends():
     assert run(Adapter(30), ADAPT_BAD_TICKS, backlog=0.8) == [1]
-    assert run(Adapter(30), ADAPT_BAD_TICKS, encoder_load=1.2) == [1]
     a = Adapter(30)
     assert [a.update(0, resent=n * 60, sent=n * 500) for n in (1, 2)] == [None, 1]
     b = Adapter(30)
     assert [b.update(0, resent=n * 10, sent=n * 500) for n in range(1, 9)] == [None] * 8     # 2%: normal
+
+
+def test_a_slow_pc_sends_fewer_pictures_and_recovers():
+    limiter = sc.FpsLimiter()
+    assert not limiter.update(23.0, 60)                       # 23 ms a picture at 60 fps: 138% busy (from a real log)
+    assert limiter.update(23.0, 60) and limiter.limit == 30
+    assert not any(limiter.update(23.0, 30) for _ in range(60)), "30 fps fits: it stays there"
+    changes = [n for n in range(1, 60) if limiter.update(8.0, limiter.limit)]
+    assert limiter.limit == 60 and changes[0] >= ADAPT_GOOD_TICKS
+
+
+def test_one_frozen_moment_does_not_lower_the_frame_rate():
+    """Seen while the PC was busy: the first picture took 1.4 s, and a running average of that stayed high for long."""
+    m = sc.ScreenMirror(object(), "vp8", 1280, 720, 60)
+    for ms in (1404, 5, 5, 6, 900, 5):
+        m._note_encode_time(ms)
+    assert not any(m._limiter.update(m.encode_ms, 60) for _ in range(5))
+    for _ in range(31):
+        m._note_encode_time(23.0)                             # but a PC that really is too slow is noticed
+    assert m._limiter.update(m.encode_ms, 60) or m._limiter.update(m.encode_ms, 60)
+
+
+def test_frame_rate_and_bitrate_change_without_a_new_stream():
+    m = sc.ScreenMirror(object(), "vp8", 1280, 720, 30, 4_000_000, sc.ScreenOptions())
+    m.retune(30, 4_000_000)
+    assert not m._rebuild.is_set() and not m._reopen.is_set()
+    m.retune(30, 2_000_000)
+    assert m._rebuild.is_set() and not m._reopen.is_set() and m.current_bitrate == 2_000_000
+    m.retune(60, 2_000_000)
+    assert m._reopen.is_set() and m.current_fps == 60
+
+
+def test_the_graphics_card_is_let_go_between_captures(monkeypatch):
+    """PyAV's filter graphs are reference cycles: the next capture failed until the garbage collector ran."""
+    import weakref
+
+    class Graph:
+        def __init__(self):
+            self.me = self                                    # a cycle
+
+        def pull(self):
+            return "frame"
+
+    alive = []
+
+    def graph(_index, _fps):
+        assert not any(ref() for ref in alive), "the last capture still holds the display"
+        g = Graph()
+        alive.append(weakref.ref(g))
+        return g
+
+    monkeypatch.setattr(sc, "gpu_capture_graph", graph)
+    monkeypatch.setattr(sc, "output_index", lambda _d: 0)
+    m = sc.ScreenMirror(object(), "vp8", 320, 180)
+    seen = []
+
+    def put(_item):
+        seen.append(1)
+        (m._stop if len(seen) == 3 else m._reopen).set()
+
+    monkeypatch.setattr(m, "_put_latest", put)
+    m._capture_loop()
+    assert len(alive) == 3
+
+
+@pytest.mark.parametrize("after", [sc.Display("A", 0, 0, 1280, 720, True), sc.Display("B", 0, 0, 1920, 1080, True)])
+def test_a_new_resolution_or_main_display_reopens_the_capture(monkeypatch, after):
+    now = [sc.Display("A", 0, 0, 1920, 1080, True)]
+    monkeypatch.setattr(sc, "list_displays", lambda: now)
+    monkeypatch.setattr(sc, "DISPLAY_CHECK_EVERY", 0.0)
+    m = sc.ScreenMirror(object(), "vp8", 320, 180)
+    opened, seen = [], []
+
+    def frames():
+        opened.append(now[0])
+        while True:
+            yield "frame"
+
+    def put(_item):
+        seen.append(1)
+        if len(seen) == 3:
+            now[0] = after
+        elif len(seen) == 6 or len(opened) == 3:
+            m._stop.set()
+
+    monkeypatch.setattr(m, "_desktop_frames", frames)
+    monkeypatch.setattr(m, "_put_latest", put)
+    m._capture_loop()
+    assert [d.device + str(d.height) for d in opened] == ["A1080", after.device + str(after.height)]
 
 
 def test_adapter_stops_at_the_bottom_and_recovers_when_calm():

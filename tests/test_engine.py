@@ -9,6 +9,7 @@ import pytest
 
 from chromecast_audio import engine as engine_module
 from chromecast_audio import pc_volume
+from chromecast_audio import screen as screen_module
 from chromecast_audio.engine import MAX_RETRIES, RESTORE_PC_SOUND_AFTER, Engine
 from chromecast_audio.settings import Settings
 
@@ -45,6 +46,7 @@ class FakeCapture:
 
 class FakeSender:
     frames_sent = frames_dropped = retransmits = playout_delay_ms = 0
+    transport = types.SimpleNamespace(pace_bps=24e6)
     rtt = 0.0
 
     def __init__(self):
@@ -179,9 +181,16 @@ class FakeScreen:
     level = 0
     nothing_to_show = False
     width, height = 1920, 1080
+    fps, bitrate = 30, 8_000_000
+    frames_held = frames_skipped = 0
+    encode_ms = 5.0
 
     def __init__(self):
         self.applied = []
+        self.tuned = []
+
+    def retune(self, fps, bitrate):
+        self.tuned.append((fps, bitrate))
 
     def apply(self, options):
         self.applied.append(options)
@@ -190,9 +199,12 @@ class FakeScreen:
 def casting_engine(tmp_path, monkeypatch, screen=None):
     from chromecast_audio.screen import ScreenOptions
 
+    monkeypatch.setattr(screen_module, "primary_screen_size", lambda: (1920, 1080))
     eng = make_engine(tmp_path, monkeypatch)
     eng._opts["screen"] = ScreenOptions() if screen is None else screen
     eng._screen = FakeScreen()
+    eng._codec = "vp8"
+    eng._transport = types.SimpleNamespace(allow_bitrate=lambda _bps: None, close=lambda: None)
     eng.events = []
     eng.on_update = lambda kind, **data: eng.events.append((kind, data))
     return eng
@@ -211,9 +223,48 @@ def test_fit_margin_source_and_adapt_switch_on_the_fly(tmp_path, monkeypatch, pc
     assert len(eng._screen.applied) == 4
 
 
-@pytest.mark.parametrize("change", [dict(height=1440), dict(fps=60), dict(bitrate=25), dict(codec="h264"),
-                                    dict(ignore_limits=True)])
-def test_resolution_rate_bitrate_codec_changes_need_a_new_stream(tmp_path, monkeypatch, pc, change):
+@pytest.mark.parametrize("change, tuned", [(dict(fps=60), (60, 12125732)), (dict(bitrate=25), (30, 25_000_000)),
+                                           (dict(height=1080), (30, 8_000_000)),       # what Auto sends anyway
+                                           (dict(height=2160), (30, 8_000_000)),       # taller than the PC's screen
+                                           (dict(codec="vp8"), (30, 8_000_000))])      # what Auto uses anyway
+def test_changes_the_device_need_not_know_about_do_not_interrupt_the_stream(tmp_path, monkeypatch, pc, change, tuned):
+    from dataclasses import replace
+
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng._do_update({"screen": replace(eng._opts["screen"], **change)})
+    assert not eng._retry_at and eng._screen.tuned == [tuned]
+
+
+def test_with_a_picture_the_delay_is_at_least_300_ms_and_safe_after_trouble(tmp_path, monkeypatch, pc):
+    eng = casting_engine(tmp_path, monkeypatch)
+    picture = eng._opts["screen"]
+    delays = [eng._delay_for({"delay_ms": d, "screen": picture}) for d in (100, 200, 400)]
+    assert delays == [300, 300, 400]
+    assert eng._delay_for({"delay_ms": 100, "screen": None}) == 100
+    eng._video_sender = FakeSender()
+    eng._sender.age = eng._video_sender.age = 9.0                # the stream broke down
+    eng._check_stream(1000.0)
+    assert eng._retry_at and eng._delay_for(eng._opts) == 400
+    eng._retry_at = 0.0
+    eng._do_update({"delay_ms": 100})
+    assert eng._delay_for(eng._opts) == 300, "chosen again by hand: try it"
+
+
+@pytest.mark.parametrize("after, codecs", [(4.0, ("vp8",)), (60.0, ("h264", "vp8"))])
+def test_a_device_that_takes_h264_but_does_not_play_it_gets_vp8(tmp_path, monkeypatch, pc, after, codecs):
+    """Seen on a TV: it acknowledged 8 pictures, then nothing, and every retry sent H.264 again."""
+    from chromecast_audio.screen import ScreenOptions
+
+    eng = casting_engine(tmp_path, monkeypatch, ScreenOptions(codec="h264"))
+    eng._codec, eng._video_sender = "h264", FakeSender()
+    eng._stream_started = time.monotonic() - after
+    eng._sender.age = eng._video_sender.age = 3.5
+    eng._check_stream(time.monotonic())
+    assert eng._retry_at and eng._codecs(eng._opts["screen"]) == codecs
+
+
+@pytest.mark.parametrize("change", [dict(height=720), dict(codec="h264"), dict(height=1440, ignore_limits=True)])
+def test_picture_size_and_codec_changes_need_a_new_stream(tmp_path, monkeypatch, pc, change):
     from dataclasses import replace
 
     eng = casting_engine(tmp_path, monkeypatch)
@@ -254,7 +305,7 @@ def test_a_device_that_refuses_new_settings_goes_back_to_the_old_ones(tmp_path, 
     eng = casting_engine(tmp_path, monkeypatch)
     before = dict(eng._opts)
     monkeypatch.setattr(engine_module.time, "monotonic", lambda: 500.0)
-    eng._do_update({"screen": replace(before["screen"], height=2160)})
+    eng._do_update({"screen": replace(before["screen"], height=720)})
     eng._tick(501.0)                                   # the new stream fails (DeadSession)
     assert eng._opts == before, "must return to the settings that worked"
     assert eng._applying_from is None and eng._retry_at
@@ -376,7 +427,6 @@ def test_stuck_sound_is_noticed_while_the_picture_still_moves(tmp_path, monkeypa
     """Seen on a TV: 2366 of 2548 sound frames never got through, and nothing reacted."""
     eng = make_engine(tmp_path, monkeypatch)
     eng._video_sender = FakeSender()
-    eng._video_sender.transport = types.SimpleNamespace(pace_bps=24e6)
     eng._sender.age = 6.0
     eng._check_stream(1000.0)
     assert eng._retry_at
@@ -462,3 +512,107 @@ def test_the_user_is_told_when_the_chosen_window_is_gone(tmp_path, monkeypatch, 
     eng._tick(time.monotonic())
     told = [d["message"] for k, d in eng.events if k == "status"]
     assert len(told) == 1 and "closed or hidden" in told[0]
+
+
+class Recorder(FakeSender):
+    """A stream that remembers what it was given."""
+
+    def __init__(self, *_a, video=None, **_k):
+        super().__init__()
+        self.is_video, self.frames = video is not None, []
+        self.sock = types.SimpleNamespace(getsockname=lambda: ("0.0.0.0", 1))
+
+    def send_frame(self, _data, rtp_ts, ref, key=True):
+        self.frames.append((rtp_ts, ref))
+        return True
+
+
+def test_after_changing_settings_sound_and_picture_start_together_again(tmp_path, monkeypatch, pc):
+    """Seen on a TV: each change left the sound's clock running while the picture's began at 0, so the TV held the
+    sound back ("the sound got stuck") and every retry did the same."""
+    import threading
+
+    from chromecast_audio.streaming import Negotiated
+
+    streams = []
+
+    def sender(*a, **k):
+        streams.append(Recorder(*a, **k))
+        return streams[-1]
+
+    class Picture(FakeScreen):
+        """Its first picture is ready a little later than the first sound."""
+
+        def __init__(self, video, *_a, timeline=None, **_k):
+            super().__init__()
+            self.video, self.line = video, timeline
+
+        def start(self):
+            threading.Timer(0.15, self.show).start()
+
+        def show(self):
+            at = time.perf_counter()
+            self.video.send_frame(b"", round((at - self.line.begin(at)) * 90000), at)
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(engine_module, "CastStreamingSender", sender)
+    monkeypatch.setattr(engine_module, "CastTransport", lambda: types.SimpleNamespace(
+        allow_bitrate=lambda _b: None, close=lambda: None))
+    monkeypatch.setattr(engine_module, "ScreenMirror", Picture)
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng._screen = None
+    eng._session = types.SimpleNamespace(host="192.0.2.1", start_stream=lambda cfg: Negotiated(
+        1, 1, answer={}, video_codec="vp8", video_ssrc=2))
+    pump = threading.Thread(target=eng._pump, daemon=True)
+    pump.start()
+    try:
+        for _ in range(3):                                   # the first stream, then two changes
+            eng._negotiate_stream()
+            until = time.perf_counter() + 0.4
+            while time.perf_counter() < until:
+                eng._pcm.put((b"\0" * 1920, time.perf_counter()))
+                time.sleep(0.01)
+    finally:
+        eng._pump_stop.set()
+        pump.join(2)
+    assert len(streams) == 6
+    for sound, picture in zip(streams[::2], streams[1::2], strict=True):
+        (sound_rtp, sound_ref), (picture_rtp, picture_ref) = sound.frames[0], picture.frames[0]
+        assert picture_rtp == 0
+        assert sound_rtp / 48000 < 0.05, f"the sound starts {sound_rtp / 48000:.2f} s into the picture"
+        assert sound_rtp / 48000 == pytest.approx(sound_ref - picture_ref, abs=0.02)
+
+
+def test_stuck_sound_is_not_retried_with_the_same_picture_forever(tmp_path, monkeypatch, pc):
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng._screen.fps, eng._opts["screen"].fps = 60, 60
+    eng._video_sender = FakeSender()
+    eng._sender.age = 6.0
+    plans = []
+    for _ in range(5):
+        eng._retry_at = 0.0
+        eng._check_stream(1000.0)
+        w, h, fps, _ = eng._plan(eng._opts["screen"], None)
+        plans.append((h, fps))
+        eng._screen.height, eng._screen.fps = h, fps
+    assert plans == [(1080, 60), (1080, 30), (720, 30), (480, 30), (480, 30)]
+
+
+def test_a_device_too_busy_to_play_the_sound_gets_a_lighter_picture(tmp_path, monkeypatch, pc):
+    """Seen on a TV at 1080p and 60 fps: two thirds of the sound lost for a minute, but never quite stuck."""
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng._screen.fps = 60
+    eng._video_sender = FakeSender()
+    for second in range(20):
+        eng._sender.frames_sent += 40
+        eng._sender.frames_dropped += 60
+        eng._check_stream(1000.0 + second)
+        if eng._retry_at:
+            break
+    assert second == engine_module.SOUND_WINDOW and eng._cap == (1080, 30)
+    from dataclasses import replace
+
+    eng._do_update({"screen": replace(eng._opts["screen"], height=720)})
+    assert eng._cap is None, "choosing another size gives it a fresh try"

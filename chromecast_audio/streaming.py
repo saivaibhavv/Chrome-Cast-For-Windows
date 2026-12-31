@@ -792,6 +792,33 @@ class CastStreamingSender:
             self.transport.close()
 
 
+class Timeline:
+    """The instant that is RTP time 0 for every stream of one session.
+
+    Receivers play a frame at the time its RTP timestamp says, counted from the start of the session (Chromium's
+    mirroring_decoder_buffer_factory.cc; some versions also take each stream's first frame as 0). So sound and
+    picture must count from the same instant and start together: if one runs ahead, the receiver holds it back
+    until the other catches up, which looks like a stream that got stuck."""
+
+    def __init__(self, wait_for_picture: float = 0.0):
+        """``wait_for_picture``: seconds the sound waits for the first picture before it starts alone."""
+        self.origin: float | None = None
+        self._lock = threading.Lock()
+        self._sound_waits_until = time.perf_counter() + wait_for_picture
+
+    def begin(self, at: float) -> float:
+        """The origin; the first stream to start sets it to ``at`` (perf_counter() time)."""
+        with self._lock:
+            if self.origin is None:
+                self.origin = at
+            return self.origin
+
+    def sound_may_start(self, captured_at: float) -> bool:
+        if self.origin is None:
+            return time.perf_counter() >= self._sound_waits_until
+        return captured_at >= self.origin
+
+
 class FrameClock:
     """Maps the captured sample stream to RTP timestamps and capture times.
 
@@ -800,7 +827,8 @@ class FrameClock:
     timeline skips ahead so the speaker stays in sync (cf. StreamingOpusEncoder).
     """
 
-    def __init__(self):
+    def __init__(self, timeline: Timeline | None = None):
+        self.timeline = timeline or Timeline()
         self.start: float | None = None
         self.offset = 0.0
         self.input_seconds = 0.0
@@ -810,7 +838,8 @@ class FrameClock:
     def on_capture(self, chunk_seconds: float, captured_at: float) -> None:
         """``captured_at``: perf_counter() time of the chunk's first sample."""
         if self.start is None:
-            self.start = captured_at
+            self.start = self.timeline.begin(captured_at)
+            self.skip_samples = max(0, round((captured_at - self.start) * SAMPLE_RATE))
         nominal = self.start + self.input_seconds + self.skip_samples / SAMPLE_RATE
         err = captured_at - nominal
         if err - self.offset > 0.1:              # capture gap: jump the timeline forward

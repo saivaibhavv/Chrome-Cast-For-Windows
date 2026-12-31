@@ -27,7 +27,12 @@ For GUI scripts without a visible window, set `QT_QPA_PLATFORM=offscreen`.
   memory, and link the file when changing packet formats or timing.
 - **Receiver limits.** A receiver ignores frames more than 120 ahead of the last one it played: 1.2 s of 10 ms audio.
   Sending faster does not help a stalled stream.
+- **One timeline.** Receivers play frames by RTP time, so the sound and picture of a stream share one `Timeline`
+  origin, and every new stream gets a new one. A clock that outlives its stream makes the TV hold the sound back.
+- **GPU capture.** Windows allows one per display and process, and PyAV's filter graphs are reference cycles: run
+  `gc.collect()` after closing one, or the next fails and falls back to GDI.
 - **Video bitrate.** Changing `bit_rate` on a running PyAV encoder does nothing for VP8 or x264; rebuild the encoder.
+- **H.264.** Some TVs accept it, acknowledge a few pictures and then go silent; `_picture_trouble` switches to VP8.
 - **Local port.** Streams reuse one UDP port, because receivers stay bound to the last sender address for about 15 s.
 - **Theme.** Read `theme.X` while painting. A widget that stores a colour, pixmap or stylesheet needs `retheme()`,
   or it keeps the old colours when the theme is switched.

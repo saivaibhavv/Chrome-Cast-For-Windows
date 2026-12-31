@@ -43,6 +43,7 @@ from .screen import (
     SCREEN_MARGINS,
     ScreenOptions,
     list_source_infos,
+    screen_height_limit,
     window_exists,
 )
 from .settings import Settings
@@ -349,7 +350,8 @@ class MainWindow(QWidget):
             self.delay_seg.addItem(title, f"{k / 1000:g} s", picture)
         dl = self.settings["delay_ms"]
         self.delay_seg.setCurrentIndex(self.delay_keys.index(dl) if dl in self.delay_keys else 1)
-        g.addWidget(field("Delay", self.delay_seg, "The speaker's buffer. Longer is steadier on weak Wi-Fi."))
+        g.addWidget(field("Delay", self.delay_seg, "The speaker's buffer. Longer is steadier on weak Wi-Fi. "
+                          "With your screen shown it is at least 0.3 s."))
         g.addStretch(1)
         self.c2 = c2
 
@@ -441,6 +443,9 @@ class MainWindow(QWidget):
         adv.addLayout(grid)
         self.limits_switch = ToggleSwitch(bool(self.settings["screen_ignore_limits"]))
         self.limits_switch.toggled.connect(lambda on: self.settings.update(screen_ignore_limits=on))
+        self.limits_switch.toggled.connect(lambda _on: self._sync_height_help())
+        self._sync_height_help()
+        self.screen_height_box.currentIndexChanged.connect(lambda _i: self._sync_height_help())
         adv.addWidget(SettingRow("Ignore the device's limits", self.limits_switch,
                                  "Send the size and frame rate chosen even if the device says it shows less. "
                                  "It may show a black screen or stop.", icon="ph.warning-circle"))
@@ -899,6 +904,17 @@ class MainWindow(QWidget):
                            delay_ms=self.delay_keys[self.delay_seg.index],
                            screen=self._screen_options())
         self.activity.show_apply("saved")                       # ... applied
+
+    def _sync_height_help(self) -> None:
+        """Say so where a size is taller than this PC's screen: the screen's own size is sent then."""
+        limit = screen_height_limit()
+        for i, k in enumerate(self.screen_height_keys):
+            title, sub = split_label(SCREEN_HEIGHTS[k])
+            if k > limit and not self.limits_switch.isChecked():
+                sub = f"your screen is {limit}p, so that is sent"
+            self.screen_height_box.items[i] = (title, sub, *self.screen_height_box.items[i][2:])
+        self.screen_height_box.updateGeometry()
+        self.screen_height_box.update()
 
     def _toggle_advanced(self) -> None:
         self.advanced_open = not self.advanced_open
