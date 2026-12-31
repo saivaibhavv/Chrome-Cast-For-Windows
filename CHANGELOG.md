@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-31
+
+### Fixed
+- A new version shows up when you open the app. It used to look only every 6 hours, even if you reopened it.
+
 ## [1.6.0] - 2026-12-31
 
 ### Added
@@ -158,7 +163,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.1
 [1.6.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.0
 [1.5.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.5.0
 [1.4.1]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.4.1

@@ -428,3 +428,24 @@ def test_changing_a_setting_never_swaps_a_missing_window_for_the_whole_screen(wi
     win.screen_source = "window:1234"
     assert win._screen_options().source == "window:1234"
     assert ("closed" in win.screen_source_btn._full) is not exists
+
+
+def test_opening_the_window_looks_for_a_new_version(win, monkeypatch):
+    import time
+
+    checks = []
+    monkeypatch.delenv("CHROMECAST_AUDIO_NO_UPDATE")
+    monkeypatch.setattr(win.updater, "check", lambda download: checks.append(download))
+    win.settings.update(update_checked=time.time() - 3600)   # an hour ago: not due in the background...
+    win._auto_check()
+    assert checks == []
+    win.show_window()                                        # ...but someone is looking now
+    assert checks == [True]
+    win.settings.update(update_checked=time.time() - 60)     # just checked: leave GitHub alone
+    win.show_window()
+    assert checks == [True]
+    win.settings.update(update_checked=0.0, auto_update=False)
+    win.update_switch.blockSignals(True)
+    win.update_switch.setChecked(False)                      # turned off: never on its own
+    win.show_window()
+    assert checks == [True]
