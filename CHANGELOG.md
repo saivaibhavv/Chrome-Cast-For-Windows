@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-01
+
+### Added
+- **Now Playing on the TV.** When you cast to a device with a screen without sharing yours, it shows the cover, title,
+  artist and position of what's playing, on a flowing background in the cover's colours, with visuals that move with
+  the music. Choose from three looks on the Screen tab, also while casting: *Poster*, *Flow* and *Pulse*. It works with
+  any player that shows up in Windows' own media controls; other sound gets a picture of the app's own. A
+  picture needs a delay of at least 0.3 s: turn off *Show what's playing* on the Screen tab for the shortest delay, or
+  to keep titles off the TV.
+- **The original covers.** Browsers pass on only tiny covers, which look blurred on a TV. The TV shows the small one at
+  once, and a moment later it clears up into the original: the title and artist are looked up at YouTube Music and, if
+  needed, at YouTube and Apple, and a cover is used only if it is the same picture. Originals are kept on your PC, so a
+  song you play again has its cover right away; those you no longer play are deleted, and they never take more than
+  100 MB. Turn off *Find the original cover online* on the Screen tab if you don't want titles to be looked up.
+
 ## [1.6.4] - 2027-01-01
 
 ### Fixed
@@ -202,7 +217,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (Opus over encrypted RTP), with about 0.2 s of delay.
 - Speaker discovery, quality and delay settings, speaker volume, mute-PC-while-casting, auto-reconnect.
 
-[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.6.4...HEAD
+[Unreleased]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.7.0
 [1.6.4]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.4
 [1.6.3]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.3
 [1.6.2]: https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/tag/v1.6.2

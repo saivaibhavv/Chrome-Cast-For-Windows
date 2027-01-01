@@ -18,6 +18,9 @@ DEFAULTS: dict[str, Any] = {
     "delay_ms": 200,           # target playout delay negotiated with the speaker
     "silence_pc": True,
     "mirror_screen": False,    # also show the PC's screen (TVs and set-top boxes only)
+    "now_playing": True,       # while the screen isn't shown, a TV shows the cover, title and live visuals
+    "now_playing_style": "poster",       # poster | flow | pulse
+    "find_covers": True,       # look the song up online if the player gives only a tiny cover
     "screen_source": "display:primary",  # a window is never remembered
     "screen_height": 0,        # tallest picture to send; 0 = Auto (the PC screen's own height, up to 1080p)
     "screen_fit": "fit",       # fit | fill | stretch

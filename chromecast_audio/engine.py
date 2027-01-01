@@ -22,6 +22,7 @@ from .caster import Discovery, MirrorSession
 from .power import CastingPower
 from .screen import (
     CODEC_PREFERENCE,
+    NOW_PLAYING,
     SCREEN_FPS,
     SCREEN_MIN_DELAY_MS,
     SCREEN_SAFE_DELAY_MS,
@@ -81,6 +82,7 @@ SOUND_STARVED = 0.25            # ...and the share lost that means the device ca
 LIGHTER_HEIGHTS = (1080, 720, 480)   # picture sizes to try, in turn, on a device that can't keep up
 SIZE_CHECKS = 3                 # device checks in a row before a new Windows resolution gets a new picture size
 APPLY_SETTLE = 0.4              # changes made this close together share one new stream
+CARD_BREAKDOWNS = 2             # the Now Playing picture is an extra: this many breakdowns and the sound goes on alone
 HEALTH_LOG_EVERY = 15.0
 SEARCH_AGAIN_AFTER = (10.0, 20.0, 40.0, 60.0)   # no speaker found: look again on new sockets, less and less often
 STABLE_AFTER = 30.0             # seconds of healthy streaming that reset the retry counter
@@ -99,7 +101,9 @@ def allow_through_firewall() -> bool:
 
 
 class Engine:
-    def __init__(self, settings: Settings, on_update: Callable[..., None], remember: bool = True):
+    def __init__(self, settings: Settings, on_update: Callable[..., None], remember: bool = True, card=None):
+        """``card``: draws the Now Playing picture for TVs (NowPlayingCard; it needs Qt running). None: there is none."""
+        self.card = card
         self.settings = settings
         self.remember = remember       # save choices (the window does; one-off CLI runs don't)
         self.on_update = on_update
@@ -153,11 +157,13 @@ class Engine:
         return self.discovery.speakers()
 
     def start(self, speaker_uuid: str, source: str, bitrate: int, delay_ms: int, silence_pc: bool,
-              screen: ScreenOptions | None = None) -> None:
-        """``screen``: also show (part of) the display; None = sound only."""
+              screen: ScreenOptions | None = None, now_playing: bool = False) -> None:
+        """``screen``: also show (part of) the display; None = sound only, with a picture of what's playing
+        if ``now_playing`` is on and the device has a screen."""
         self._stop_requested.clear()
         self._q.put(("start", dict(uuid=speaker_uuid, source=source, bitrate=bitrate,
-                                   delay_ms=delay_ms, silence_pc=silence_pc, screen=screen)))
+                                   delay_ms=delay_ms, silence_pc=silence_pc, screen=screen,
+                                   now_playing=now_playing)))
 
     def stop(self) -> None:
         self._abandon_connecting()
@@ -168,8 +174,8 @@ class Engine:
         self._q.put(("volume",))
 
     def update(self, **changes) -> None:
-        """Change settings while casting: ``source`` (audio device), ``bitrate``, ``delay_ms`` and
-        ``screen`` (ScreenOptions or None). What can switch on the fly does; the rest takes a quick
+        """Change settings while casting: ``source`` (audio device), ``bitrate``, ``delay_ms``,
+        ``screen`` (ScreenOptions or None) and ``now_playing``. What can switch on the fly does; the rest takes a quick
         new stream. Before casting starts there is nothing to change (start() takes the values)."""
         self._q.put(("update", changes))
 
@@ -237,7 +243,10 @@ class Engine:
         self._capture_lost_at = 0.0
         self._last_device_check = 0.0
         self._hint_shown = False
-        self._no_screen = False          # the device can't show a screen: only the sound is sent
+        self._has_screen = True          # whether the device can show a picture, as far as we know
+        self._no_screen = False          # the user wants to show the screen, but the device has none
+        self._card_breakdowns = 0        # how often a stream with the Now Playing picture broke down
+        self._card_dropped = False       # ...too often: only the sound is sent
         self._codec = ""                 # video codec in use
         self._answer: dict | None = None # what the device said about its display
         self._cap: tuple[int, int] | None = None   # tallest picture and highest rate the device keeps up with
@@ -263,6 +272,9 @@ class Engine:
             self._unmute_or_remember(dev)
 
     def _casting_message(self) -> str:
+        if self._screen is not None and not self._opts.get("screen"):
+            return (f"Casting to {self.speaker_name} · showing what's playing · "
+                    f"{self._opts['bitrate'] // 1000} kbps Opus · {self._delay} ms delay")
         if self._screen is not None:
             if self._screen.nothing_to_show:
                 return (f"Casting sound to {self.speaker_name} · the window you chose is closed or hidden, "
@@ -361,9 +373,11 @@ class Engine:
         self._set_state("starting", f"Connecting to {speaker.name}…")
         wanted_screen = opts.get("screen")
         try:
-            if wanted_screen and not speaker.has_screen:
+            if not speaker.has_screen:
                 self._send_sound_only()
             self._power.hold(screen=bool(self._opts.get("screen")))
+            if self._showing_card():
+                self.card.prepare()
             self._start_capture()
             self._open_session(speaker.uuid)
             self._negotiate()
@@ -394,9 +408,24 @@ class Engine:
             self._teardown(f"Couldn't start: {e}", error=True)
 
     def _send_sound_only(self) -> None:
-        log.info("%s can't show a screen: casting the sound only", self.speaker_name)
-        self._no_screen = True
+        log.info("%s can't show a picture: casting the sound only", self.speaker_name)
+        self._has_screen = False
+        self._no_screen = bool(self._opts.get("screen"))
         self._opts = {**self._opts, "screen": None}
+
+    def _picture(self, opts: dict) -> ScreenOptions | None:
+        """What the device shows: the PC's screen if the user shares it, else what's playing if wanted."""
+        if opts.get("screen"):
+            return opts["screen"]
+        wanted = opts.get("now_playing") and self.card is not None
+        return NOW_PLAYING if wanted and self._has_screen and not self._card_dropped else None
+
+    def _showing_card(self) -> bool:
+        return self._picture(self._opts) is NOW_PLAYING
+
+    def _drop_card(self) -> None:
+        log.info("Casting to %s without the Now Playing picture from now on", self.speaker_name)
+        self._card_dropped = True
 
     def _drop_session(self) -> None:
         old, self._session = self._session, None
@@ -421,18 +450,30 @@ class Engine:
         except NoScreenError:
             self._send_sound_only()
             self._negotiate_stream()
+        except Cancelled:
+            raise
+        except Exception as e:
+            if not self._showing_card() or not self._session.connected:
+                raise
+            log.info("No stream with the Now Playing picture: %s", e)
+            self._card_dropped = True
+            try:
+                self._negotiate_stream()
+            except Exception:
+                self._card_dropped = False          # the sound alone fails as well: it wasn't the picture
+                raise
 
     def _negotiate_stream(self) -> None:
         """(Re)launch the receiver app, send an OFFER and start a new RTP stream."""
         sess = self._session
-        screen: ScreenOptions | None = self._opts.get("screen")
+        screen = self._picture(self._opts)
         cfg = StreamConfig(bitrate=self._opts["bitrate"], target_delay_ms=self._delay_for(self._opts))
         if screen:
             width, height, fps, bitrate = self._plan(screen, None)
             cfg.video = VideoConfig(width, height, fps=fps, bitrate=bitrate,
                                     codecs=self._codecs(screen))
         self._close_streams()      # frees our fixed local port for the new stream
-        self._power.hold(screen=bool(screen))
+        self._power.hold(screen=bool(self._opts.get("screen")))      # the card needs no display that is on
         got = sess.start_stream(cfg)
         self._codec = got.video_codec or ""
         self._delay = cfg.target_delay_ms
@@ -455,9 +496,9 @@ class Engine:
                      (got.answer.get("constraints") or {}).get("video"))
             self._transport.allow_bitrate(bitrate * PACE_HEADROOM)
             self._screen = ScreenMirror(self._video_sender, got.video_codec, width, height, fps, bitrate,
-                                        screen, audio=self._sender, timeline=timeline)
+                                        screen, audio=self._sender, timeline=timeline, card=self.card)
             self._screen.start()
-            log.info("Showing the screen as %s %dx%d at %d fps (%s)", got.video_codec, width, height, fps,
+            log.info("Sending the picture as %s %dx%d at %d fps (%s)", got.video_codec, width, height, fps,
                      screen.source)
         log.info("Negotiated stream %s:%d -> %s:%d (receiver ssrc %d)", "0.0.0.0",
                  self._sender.sock.getsockname()[1], sess.host, got.port, got.audio_ssrc)
@@ -469,7 +510,7 @@ class Engine:
 
     def _delay_for(self, opts: dict) -> int:
         delay = opts["delay_ms"]
-        if not opts.get("screen"):
+        if self._picture(opts) is None:
             return delay
         return max(delay, SCREEN_SAFE_DELAY_MS if self._play_safe else SCREEN_MIN_DELAY_MS)
 
@@ -481,7 +522,11 @@ class Engine:
         if self._video_sender is None:
             return
         self._play_safe = True
-        if (self._codec == "h264" and self._opts["screen"].codec == "h264"
+        if self._showing_card():
+            self._card_breakdowns += 1
+            if self._card_breakdowns >= CARD_BREAKDOWNS:
+                self._drop_card()
+        elif (self._codec == "h264" and self._opts.get("screen") and self._opts["screen"].codec == "h264"
                 and time.monotonic() - self._stream_started < CODEC_CRASH_WINDOW):
             log.info("%s accepts H.264 but doesn't play it: using VP8", self.speaker_name)
             self._no_h264 = True
@@ -489,7 +534,7 @@ class Engine:
     def _plan(self, screen: ScreenOptions, answer: dict | None) -> tuple[int, int, int, int]:
         """(width, height, fps, bitrate) to send for these options to a device that answered ``answer``."""
         height, fps = screen.height or auto_height(), screen.fps or SCREEN_FPS
-        if not screen.ignore_limits:
+        if not screen.ignore_limits and screen is not NOW_PLAYING:
             height = min(height, screen_height_limit())
         if self._cap is not None:
             height, fps = min(height, self._cap[0]), min(fps, self._cap[1])
@@ -510,6 +555,9 @@ class Engine:
         else:
             lighter = next((h for h in LIGHTER_HEIGHTS if h < height), None)
             if lighter is None:
+                if self._showing_card():
+                    self._drop_card()
+                    return True
                 return False
             self._cap = (lighter, fps)
         log.info("%s can't keep up with %dp at %d fps: trying %dp at %d fps", self.speaker_name, height, fps, *self._cap)
@@ -555,12 +603,14 @@ class Engine:
         except queue.Full:
             pass
 
-    def _measure_level(self, pcm: bytes) -> None:
+    def _measure_level(self, pcm: bytes, captured_at: float, rate: int) -> None:
         """RMS level (0..1, linear) of one captured chunk: what the speaker is actually playing."""
         samples = np.frombuffer(pcm, dtype=np.int16)
         if samples.size:
             rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float32)))) / 32768.0
             self.levels.append(rms)
+            if self.card is not None:
+                self.card.hear(captured_at, samples, rms, rate)
 
     def _pump(self) -> None:
         while not self._pump_stop.is_set():
@@ -572,7 +622,7 @@ class Engine:
                 sender, encoder, clock, capture = self._sender, self._encoder, self._clock, self._capture
                 if sender is None or encoder is None or clock is None or capture is None:
                     continue
-                self._measure_level(pcm)
+                self._measure_level(pcm, captured_at, capture.rate)
                 if clock.start is None and not clock.timeline.sound_may_start(captured_at):
                     continue
                 try:
@@ -752,7 +802,7 @@ class Engine:
                     self._mute_pc()
                 self._status(self._casting_message())
             elif now - self._healthy_since > STABLE_AFTER:
-                self._retries = self._stalls = 0
+                self._retries = self._stalls = self._card_breakdowns = 0
         if now >= self._next_health_log:
             self._next_health_log = now + HEALTH_LOG_EVERY
             self._log_health()
@@ -787,7 +837,7 @@ class Engine:
     def _needs_new_stream(self, old: dict, new: dict) -> bool:
         """Only what the device was told in the OFFER needs one: delay, picture size and codec. The rest
         switches while the stream runs, without a gap."""
-        before, after = old.get("screen"), new.get("screen")
+        before, after = self._picture(old), self._picture(new)
         if (before is None) != (after is None):
             return True
         if new["delay_ms"] != old["delay_ms"] and self._delay_for(new) != self._delay:
@@ -801,13 +851,18 @@ class Engine:
     def _do_update(self, changes: dict) -> None:
         if self.state != "casting" or self._session is None:
             return
-        if self._no_screen:
+        if not self._has_screen and "screen" in changes:
+            told, self._no_screen = self._no_screen, bool(changes["screen"])
             changes = {**changes, "screen": None}
+            if told != self._no_screen:
+                self._status(self._casting_message())
         old = dict(self._opts)
         new = {**old, **changes}
-        old_screen, new_screen = old.get("screen"), new.get("screen")
         if new == old:
             return
+        if new.get("now_playing") and not old.get("now_playing"):
+            self._card_dropped, self._card_breakdowns = False, 0       # switched on again: give it another try
+        old_screen, new_screen = self._picture(old), self._picture(new)
         if (old_screen and new_screen
                 and (old_screen.height, old_screen.fps, old_screen.ignore_limits)
                 != (new_screen.height, new_screen.fps, new_screen.ignore_limits)):

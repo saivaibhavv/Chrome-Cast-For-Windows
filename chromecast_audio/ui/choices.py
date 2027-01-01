@@ -14,10 +14,11 @@ SegmentedControl has them.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from . import motion, theme
@@ -337,6 +338,52 @@ def fit_picture(kind: str) -> Picture:
             p.drawRect(inner)
             p.setBrush(_alpha(color, 0.95))
             p.drawEllipse(c, inner.width() * 0.36, inner.height() * 0.3)         # stretched sideways
+        p.restore()
+
+    return draw
+
+
+def card_picture(kind: str) -> Picture:
+    """A little TV with one of the Now Playing looks: ``poster``, ``flow`` or ``pulse``."""
+
+    def draw(p: QPainter, r: QRectF, color: QColor) -> None:
+        def box(x: float, y: float, w: float, h: float, strength: float, radius: float = 0.8) -> None:
+            p.setBrush(_alpha(color, strength))
+            p.drawRoundedRect(QRectF(r.left() + x, r.top() + y, w, h), radius, radius)
+
+        p.save()
+        p.setPen(QPen(_alpha(color, 0.9), 1.4))
+        p.setBrush(_alpha(color, 0.10))
+        p.drawRoundedRect(r, 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        if kind == "poster":
+            box(20, 2, 16, 22, 0.55, 2.5)                       # the cover fills one side
+            for i, h in enumerate((3, 5, 2.5, 4)):
+                box(5 + i * 2.6, 10 - h, 1.5, h, 0.7)
+            box(5, 12.5, 11, 3.4, 0.95)
+            box(5, 18.5, 28, 1.4, 0.8)
+        elif kind == "flow":
+            box(5, 4.5, 11, 11, 0.6, 2)
+            box(19, 7, 13, 2.6, 0.95)
+            box(19, 12, 9, 1.6, 0.6)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for up in (2.4, -2.4):
+                p.setPen(QPen(_alpha(color, 0.8), 1.1))
+                line = QPainterPath(QPointF(r.left() + 3, r.top() + 20))
+                line.cubicTo(r.left() + 13, r.top() + 20 - up * 1.6, r.left() + 25, r.top() + 20 + up * 1.6,
+                             r.left() + 35, r.top() + 20)
+                p.drawPath(line)
+        else:
+            c = QPointF(r.center().x(), r.top() + 10)
+            p.setBrush(_alpha(color, 0.6))
+            p.drawEllipse(c, 4.2, 4.2)
+            p.setPen(QPen(_alpha(color, 0.9), 1.1))
+            for i in range(14):
+                a = i / 14 * 2 * math.pi
+                p.drawLine(QPointF(c.x() + 5.8 * math.cos(a), c.y() + 5.8 * math.sin(a)),
+                           QPointF(c.x() + 7.6 * math.cos(a), c.y() + 7.6 * math.sin(a)))
+            p.setPen(Qt.PenStyle.NoPen)
+            box(r.width() / 2 - 7, 20, 14, 2, 0.95)
         p.restore()
 
     return draw

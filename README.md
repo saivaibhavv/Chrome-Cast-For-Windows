@@ -42,6 +42,7 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 ## Features
 
 - **Show your screen on a TV or set-top box**, with sound and in sync. Mirror your main screen or just one window (pick it from a picture grid, like Alt+Tab; if that window closes, the TV goes black instead of showing the rest of your screen), choose the resolution (Auto matches your PC's screen; up to 4K), how it fits the TV (fit, fill or stretch) and an edge margin for devices that cut off the edges. *Adapt to my network* lowers the quality by itself when Wi-Fi struggles. Advanced settings cover frame rate up to 60, bitrate up to 60 Mbit/s and VP8 or H.264. Everything can be changed while casting. Speakers just get the sound.
+- **Now Playing on the TV.** If you don't share your screen, a TV shows the cover, title and artist of what's playing on a flowing background in the cover's colours, with visuals that move with the music. Choose from three looks: *Poster*, *Flow* and *Pulse*. Browsers pass on only tiny covers, so the app finds the original online within a few seconds (you can turn that off). It works with any player that appears in Windows' media controls (Spotify, YouTube Music in a browser, and so on), and you can turn it off.
 - **All system audio.** Captures your PC's output mix (WASAPI loopback), so every app and game is included.
 - **Low latency, about 0.1–0.4 s.** Native Cast Streaming (RTP + Opus), the same method Chrome's *Cast tab* uses. No HTTP buffering.
 - **Real output-level meter**, speaker volume, and an option to **mute the PC while casting** so you don't hear an echo.
@@ -53,7 +54,7 @@ All builds install per user, so no administrator rights are needed. Checksums ar
 - **Adjustable** Opus quality (64–256 kbps) and playout delay (0.1 / 0.2 / 0.4 s).
 - **Updates itself.** The installed and portable apps look for new versions on GitHub, download the right file for your PC, check it against the release's SHA-256 and install it quietly: when the app sits in the tray and isn't casting, or when you close it. A banner offers *Restart to update* if you'd rather do it now. Turn it off under Settings › General › *Keep up to date*.
 - **Native x64 and ARM64 builds**, as an installer, an MSI or a portable exe.
-- **Private.** No account, no cloud and no telemetry. The only thing the app asks the internet for is GitHub's latest-release page, to find updates (you can turn that off). Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
+- **Private.** No account, no cloud and no telemetry. The app goes online for two things only, and you can turn off both: GitHub's latest-release page, to find updates, and the original cover of the song shown on a TV, for which its title and artist are sent to YouTube and, if needed, Apple. Audio goes straight from your PC to your speaker over your local network, encrypted with AES-128.
 
 ## How to use
 
@@ -68,7 +69,10 @@ The first time it runs, Windows Firewall may ask for permission. Click **Allow**
 |---|---|
 | **Play from** | Which Windows output to capture. *Windows default* follows your default device, even if you switch it while casting. |
 | **Quality** | Opus bitrate. 192 kbps is transparent for music; use 64 kbps on weak Wi-Fi. |
-| **Delay** | How much audio the speaker buffers. 0.2 s suits most networks; use 0.4 s if you hear dropouts, or 0.1 s on strong Wi-Fi. With your screen shown it is at least 0.3 s. |
+| **Delay** | How much audio the speaker buffers. 0.2 s suits most networks; use 0.4 s if you hear dropouts, or 0.1 s on strong Wi-Fi. With a picture on the TV (your screen, or what's playing) it is at least 0.3 s. |
+| **Show what's playing** | On the Screen tab. While your screen isn't shown, a TV shows the cover and title, and moves with the music. Turn it off for the shortest delay, or to keep titles off the TV. |
+| **Look on the TV** | How that picture looks: *Poster* (large cover), *Flow* (glowing lines) or *Pulse* (round cover with rays). You can switch while casting. |
+| **Find the original cover online** | On by default. Browsers give other apps only a tiny cover (120 pixels at YouTube Music). The title and artist of the song are looked up at YouTube Music and, if needed, at YouTube and Apple, and the large cover is used only if it is the same picture. Nothing is looked up unless a TV is showing *Now Playing* and the player's cover is small. |
 | **Mute this PC while casting** | Silences the PC's own speakers. The speaker still gets full-volume audio. |
 | **Theme** | System (follows Windows), Light or Dark. Switches straight away. |
 | **Cast when the app opens** | Reconnects to your last speaker automatically, waiting up to 10 minutes for it to appear. |
@@ -138,7 +142,7 @@ WASAPI loopback ─► Opus (10 ms frames) ─► AES-128-CTR ─► Cast RTP ov
 1. **Capture**: WASAPI loopback (via COM, no native dependencies) records the chosen output device's mix. A silent keep-alive render stream keeps packets flowing through silence.
 2. **Session**: on the Cast control channel (TLS, port 8009) the app launches Google's *Chrome Audio Mirroring* receiver (`85CDB22F`) and sends an `OFFER` on `urn:x-cast:com.google.cast.webrtc` for one Opus stream (SSRC, AES key and IV mask, target delay). The speaker `ANSWER`s with a UDP port.
 3. **Streaming**: each 10 ms Opus frame is encrypted and sent as Cast RTP. RTCP sender reports keep the clocks in sync, NACKed packets are re-sent, and frames that would arrive too late are dropped.
-4. **Screen** (optional): Windows' desktop duplication captures the display on the GPU, and it is encoded to VP8 or H.264 at a steady rate. Audio and video share one paced sender, sound first, so a big picture can't flood the Wi-Fi. The bitrate drops when packets get lost and climbs back when the link is steady.
+4. **Screen** (optional): Windows' desktop duplication captures the display on the GPU, and it is encoded to VP8 or H.264 at a steady rate. Audio and video share one paced sender, sound first, so a big picture can't flood the Wi-Fi. The bitrate drops when packets get lost and climbs back when the link is steady. Without screen sharing, a TV gets a 720p *Now Playing* picture the same way, drawn from what Windows' media controls report and the sound being sent.
 5. **Recovery**: if the speaker stops acknowledging audio, the app starts a fresh receiver session; if the control connection is down, it waits for that first. Streams always come from the same local UDP port, because the receiver stays bound to the last sender's address for ~15 s.
 
 The wire formats follow Google's open-source reference implementation, [Open Screen](https://chromium.googlesource.com/openscreen/+/refs/heads/main/cast/streaming/).
@@ -149,6 +153,8 @@ The wire formats follow Google's open-source reference implementation, [Open Scr
 | [`capture.py`](chromecast_audio/capture.py) | WASAPI loopback capture through COM |
 | [`caster.py`](chromecast_audio/caster.py) | Speaker discovery (mDNS) and the mirroring session |
 | [`screen.py`](chromecast_audio/screen.py), [`dxgi.py`](chromecast_audio/dxgi.py) | Screen capture, video encoding, quality that adapts to the network |
+| [`covers.py`](chromecast_audio/covers.py) | Finds the original of the tiny covers that browsers pass on, checks that it is the same picture, and keeps it for a while |
+| [`now_playing.py`](chromecast_audio/now_playing.py), [`ui/now_playing_card.py`](chromecast_audio/ui/now_playing_card.py) | What's playing (from Windows' media controls) and the picture of it for the TV |
 | [`engine.py`](chromecast_audio/engine.py) | Start/stop, reconnects, device changes, PC mute |
 | [`power.py`](chromecast_audio/power.py) | Keeps the PC awake and on time while casting |
 | [`gui.py`](chromecast_audio/gui.py) | Window and system tray (Qt / PySide6) |
@@ -163,7 +169,7 @@ The wire formats follow Google's open-source reference implementation, [Open Scr
 "Chromecast Audio.exe" --tray                    # start hidden in the tray
 ```
 
-Settings and a log (`app.log`) live in `%APPDATA%\ChromecastAudio`.
+Settings and a log (`app.log`) live in `%APPDATA%\ChromecastAudio`. Original covers are kept there too, in `covers`: only the pictures, no titles, at most 100 MB, and those you no longer play are deleted.
 
 ## Design
 

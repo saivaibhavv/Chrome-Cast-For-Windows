@@ -49,7 +49,7 @@ from .screen import (
 from .settings import Settings
 from .ui import motion, theme
 from .ui.charts import Insights, unit_level
-from .ui.choices import ChipGroup, ChoiceCards, StepSlider, fit_picture
+from .ui.choices import ChipGroup, ChoiceCards, StepSlider, card_picture, fit_picture
 from .ui.kit import (
     AccordionTrigger,
     Alert,
@@ -63,6 +63,7 @@ from .ui.kit import (
     split_label,
 )
 from .ui.motion import Collapse
+from .ui.now_playing_card import NowPlayingCard
 from .ui.source_picker import SourcePicker
 from .ui.widgets import (
     ChipButton,
@@ -153,7 +154,9 @@ class MainWindow(QWidget):
         super().__init__()
         self.bridge = bridge
         self.settings = Settings()
-        self.engine = Engine(self.settings, lambda kind, **data: bridge.event.emit(kind, data))
+        self.now_playing = NowPlayingCard(self.settings["now_playing_style"])
+        self.now_playing.watcher.finder.allowed = bool(self.settings["find_covers"])
+        self.engine = Engine(self.settings, lambda kind, **data: bridge.event.emit(kind, data), card=self.now_playing)
         bridge.event.connect(self._on_event)
         self.updater = updates.Updater(lambda stage, **d: bridge.event.emit("update", {"stage": stage, **d}))
         self.update_stage = ""
@@ -351,7 +354,7 @@ class MainWindow(QWidget):
         dl = self.settings["delay_ms"]
         self.delay_seg.setCurrentIndex(self.delay_keys.index(dl) if dl in self.delay_keys else 1)
         g.addWidget(field("Delay", self.delay_seg, "The speaker's buffer. Longer is steadier on weak Wi-Fi. "
-                          "With your screen shown it is at least 0.3 s."))
+                          "With a picture on the TV it is at least 0.3 s."))
         g.addStretch(1)
         self.c2 = c2
 
@@ -366,6 +369,26 @@ class MainWindow(QWidget):
         l4.addWidget(SettingRow("Show my screen", self.screen_switch,
                                 "Puts your PC's screen on a TV or set-top box, with the sound. "
                                 "Not for speakers.", icon="ph.monitor-play"))
+        self.playing_switch = ToggleSwitch(bool(self.settings["now_playing"]))
+        self.playing_switch.toggled.connect(lambda on: self.settings.update(now_playing=on))
+        l4.addWidget(SettingRow("Show what's playing", self.playing_switch,
+                                "While your screen isn't shown, a TV shows the cover and the title, and moves with the music. "
+                                "Turn it off for the shortest delay.", icon="ph.music-notes"))
+        self.style_keys = ["poster", "flow", "pulse"]
+        self.style_box = ChoiceCards()
+        for k, sub in zip(self.style_keys, ("Large cover", "Glowing lines", "Round cover"), strict=True):
+            self.style_box.addItem(k.capitalize(), sub, card_picture(k))
+        style = self.settings["now_playing_style"]
+        self.style_box.setCurrentIndex(self.style_keys.index(style) if style in self.style_keys else 0)
+        self.style_box.currentIndexChanged.connect(self._on_style)
+        self.playing_switch.toggled.connect(lambda _on: self._apply_state())
+        l4.addWidget(field("Look on the TV", self.style_box))
+        self.covers_switch = ToggleSwitch(bool(self.settings["find_covers"]))
+        self.covers_switch.toggled.connect(self._on_find_covers)
+        l4.addWidget(SettingRow("Find the original cover online", self.covers_switch,
+                                "Browsers give other apps only a tiny, blurred cover. The title and artist are looked up "
+                                "at YouTube and Apple to get the real one.", icon="ph.image"))
+        l4.addWidget(divider())
         self.screen_source_btn = SourceField()
         self.screen_source_btn.setAccessibleName("What to show")
         self.screen_source_btn.clicked.connect(self._pick_screen_source)
@@ -759,10 +782,12 @@ class MainWindow(QWidget):
         adjustable = self.state in ("idle", "casting")       # these can be changed while casting
         self.speaker_box.setEnabled(idle and bool(self.speakers))
         self.refresh_btn.setEnabled(idle)
-        for w in (self.source_box, self.quality_box, self.delay_seg, self.screen_switch):
+        for w in (self.source_box, self.quality_box, self.delay_seg, self.screen_switch, self.playing_switch):
             w.setEnabled(adjustable)
         for box in (*self.screen_boxes, *self.screen_switches):
             box.setEnabled(adjustable and self.screen_switch.isChecked())
+        self.style_box.setEnabled(adjustable and self.playing_switch.isChecked())
+        self.covers_switch.setEnabled(adjustable and self.playing_switch.isChecked())
         if idle:
             self.cast_btn.set_variant("primary", "Start casting", "ph.play-fill")
             self.cast_btn.setEnabled(bool(self.speakers))
@@ -840,7 +865,7 @@ class MainWindow(QWidget):
         self.engine.start(sp.uuid, self.sources[i] if 0 <= i < len(self.sources) else "",
                           self.bitrate_keys[self.quality_box.currentIndex()],
                           self.delay_keys[self.delay_seg.index], self.silence_switch.isChecked(),
-                          screen=self._screen_options())
+                          screen=self._screen_options(), now_playing=self.playing_switch.isChecked())
 
     def _show_banner(self, on: bool) -> None:
         if on != self.banner_open:
@@ -891,7 +916,7 @@ class MainWindow(QWidget):
                     self.fps_box, self.video_bitrate_box, self.codec_box):
             box.currentIndexChanged.connect(lambda _i: self._queue_apply())
         self.quality_box.currentIndexChanged.connect(lambda _i: self._refresh_detail())
-        for switch in (self.screen_switch, self.adapt_switch, self.limits_switch):
+        for switch in (self.screen_switch, self.playing_switch, self.adapt_switch, self.limits_switch):
             switch.toggled.connect(lambda _on: self._queue_apply())
         self.delay_seg.changed.connect(lambda _i: self._queue_apply())
         # Saved when chosen, casting or not (`activated`: filling the list again is not a choice)
@@ -911,7 +936,7 @@ class MainWindow(QWidget):
         self.engine.update(source=self.sources[i] if 0 <= i < len(self.sources) else "",
                            bitrate=self.bitrate_keys[self.quality_box.currentIndex()],
                            delay_ms=self.delay_keys[self.delay_seg.index],
-                           screen=self._screen_options())
+                           screen=self._screen_options(), now_playing=self.playing_switch.isChecked())
         self.activity.show_apply("saved")                       # ... applied
 
     def _sync_height_help(self) -> None:
@@ -934,6 +959,14 @@ class MainWindow(QWidget):
         self.settings.update(mirror_screen=on)
         for box in (*self.screen_boxes, *self.screen_switches):
             box.setEnabled(self.state in ("idle", "casting") and on)
+
+    def _on_style(self, i: int) -> None:
+        self.settings.update(now_playing_style=self.style_keys[i])
+        self.now_playing.style = self.style_keys[i]             # a TV that shows it now fades over
+
+    def _on_find_covers(self, on: bool) -> None:
+        self.settings.update(find_covers=on)
+        self.now_playing.watcher.finder.allowed = on
 
     def _on_silence(self, on: bool) -> None:
         self.settings.update(silence_pc=on)
