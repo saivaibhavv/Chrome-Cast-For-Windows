@@ -125,6 +125,7 @@ class MediaWatcher:
         if time.monotonic() - self._stopped_at > STALE_AFTER:
             self._reset()
         self._stop = threading.Event()
+        self.finder.resting = False
         threading.Thread(target=self._run, args=(self._stop,), name="now-playing", daemon=True).start()
 
     def stop(self) -> None:

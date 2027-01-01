@@ -771,8 +771,12 @@ def test_sharing_the_screen_replaces_the_card(tmp_path, monkeypatch, pc):
     from chromecast_audio.screen import ScreenOptions
 
     eng = card_engine(tmp_path, monkeypatch)
+    held = []
+    eng._power = types.SimpleNamespace(hold=lambda screen: held.append(screen), release=lambda: None)
     eng._do_update({"screen": ScreenOptions(height=720)})
     assert not eng._retry_at and eng._screen.applied[-1].source == "display:primary", "the same size: switches live"
+    eng._do_update({"screen": None})
+    assert held == [True, False], "a display that is shown must stay on"
     eng._do_update({"screen": ScreenOptions(height=1080)})
     assert eng._retry_at
 

@@ -204,6 +204,43 @@ def test_without_a_network_it_is_tried_again(web, finder, monkeypatch):
     assert look(finder, small(1))
 
 
+def test_a_picture_that_could_not_be_downloaded_is_tried_again(web, finder, monkeypatch):
+    web.songs["Song Artist"] = [1]
+
+    def no_pictures(address, body=None):
+        if "youtubei" in address or "itunes" in address:
+            return web.fetch(address, body)
+        raise urllib.error.URLError("no network")
+    monkeypatch.setattr(covers, "fetch", no_pictures)
+    assert look(finder, small(1)) == b""
+    monkeypatch.setattr(covers, "fetch", web.fetch)
+    monkeypatch.setattr(covers.time, "monotonic", lambda real=time.monotonic: real() + covers.RETRY_AFTER)
+    assert look(finder, small(1))
+
+
+def test_the_pauses_between_tries_grow(web, finder):
+    web.down = True
+    waits = []
+    for _ in range(3):
+        finder._missed.clear()
+        look(finder, small(1))
+        waits.append(next(iter(finder._missed.values())) - time.monotonic())
+    assert [round(w / covers.RETRY_AFTER) for w in waits] == [1, 2, 4]
+
+
+@pytest.mark.parametrize("end", [lambda f: setattr(f, "allowed", False), lambda f: f.rest()], ids=["off", "stop"])
+def test_no_title_is_sent_after_switching_it_off_or_stopping(web, finder, end):
+    web.hold.clear()
+    assert finder.get(small(1), "Song", "Artist") is None            # its first search finds nothing at all
+    assert wait_for(lambda: len(web.asked) == 1)
+    end(finder)
+    web.hold.set()
+    assert wait_for(lambda: not finder._busy) and len(web.asked) == 1
+    assert finder.get(small(2), "Next", "Artist") == b"" and len(web.asked) == 1
+    finder.allowed, finder.resting, web.songs["Song Artist"] = True, False, [1]
+    assert look(finder, small(1)), "looked up when it is wanted again"
+
+
 def test_the_next_song_does_not_wait_for_the_one_before(web, finder):
     web.songs = {"One Artist": [1], "Two Artist": [2]}
     web.hold.clear()
@@ -290,8 +327,7 @@ def test_together_they_stay_below_a_limit(tmp_path, monkeypatch):
     for i in range(4):
         kept.put(b"%d" % i, b"x" * 100)
         os.utime(kept._find(b"%d" % i)[0], (time.time() - (4 - i) * 3600,) * 2)
-    kept.tidy()
-    assert [i for i in range(4) if kept._find(b"%d" % i)] == [2, 3], "the ones played last"
+    assert [i for i in range(4) if kept._find(b"%d" % i)] == [2, 3], "the ones played last, without waiting for tidy()"
 
 
 def test_a_disk_that_cannot_be_written_does_no_harm(tmp_path):

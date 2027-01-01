@@ -44,7 +44,7 @@ WANTED = 1080                    # pixels: what is asked for
 TIMEOUT = 6.0                    # seconds for one answer
 MOST_BYTES = 8_000_000
 MOST_CANDIDATES = 24             # compared per search
-RETRY_AFTER = 20.0               # seconds, if the network failed
+RETRY_AFTER = 20.0               # seconds, if the network failed; twice as long each further time
 
 SAME = 0.96                      # likeness (-1 to 1): the same cover from another shop has 0.98, other covers below 0.93
 SURE = 0.99                      # no need to look at the rest
@@ -85,6 +85,7 @@ class Kept:
 
     def __init__(self, folder: str | None = None):
         self._folder = folder
+        self._writing = threading.Lock()
 
     @property
     def folder(self) -> str:
@@ -142,16 +143,22 @@ class Kept:
 
     def put(self, small: bytes, large: bytes) -> None:
         path = os.path.join(self.folder, f"{self._fingerprint(small)}.1.cover")
-        try:
-            os.makedirs(self.folder, exist_ok=True)
-            with open(path + ".tmp", "wb") as f:
-                f.write(large)
-            os.replace(path + ".tmp", path)
-        except OSError as e:                                         # a full disk: it is fetched again next time
-            log.info("A cover can't be kept: %s", type(e).__name__)
+        with self._writing:
+            try:
+                os.makedirs(self.folder, exist_ok=True)
+                with open(path + ".tmp", "wb") as f:
+                    f.write(large)
+                os.replace(path + ".tmp", path)
+            except OSError as e:                                     # a full disk: it is fetched again next time
+                log.info("A cover can't be kept: %s", type(e).__name__)
+            self._tidy()
 
     def tidy(self) -> None:
         """Delete what hasn't been played for long, and if all is too much, what would go next."""
+        with self._writing:
+            self._tidy()
+
+    def _tidy(self) -> None:
         now = time.time()
 
         def left(times: int, last: float) -> float:
@@ -337,10 +344,12 @@ class CoverFinder:
 
     def __init__(self, kept: Kept | None = None):
         self.allowed = True
+        self.resting = False                                         # no cast: nothing may be looked up
         self.kept = kept or Kept()
         self._lock = threading.Lock()
         self._found: OrderedDict[bytes, bytes] = OrderedDict()       # small -> original
         self._missed: OrderedDict[tuple, float] = OrderedDict()      # not found; when to try again (time.monotonic())
+        self._failures: OrderedDict[tuple, int] = OrderedDict()      # of the network, in a row
         self._busy: set[tuple] = set()
         self._last: bytes | None = None                              # the song's small cover
         self._latest: tuple | None = None                            # what is wanted now
@@ -354,7 +363,7 @@ class CoverFinder:
             if small in self._found:
                 self._found.move_to_end(small)
                 return self._found[small]
-            if not self.allowed:
+            if not self.allowed or self.resting:
                 return b""
             wanted = self._latest = (small, title, artist)
             if time.monotonic() < self._missed.get(wanted, 0.0):
@@ -375,7 +384,12 @@ class CoverFinder:
     def rest(self) -> None:
         """Casting is over."""
         with self._lock:
+            self.resting = True
             self._last = self._latest = None
+
+    def _is_over(self, wanted: tuple) -> bool:
+        """Another song, switched off, or no longer casting: its title must not be sent any more."""
+        return self._latest != wanted or not self.allowed or self.resting
 
     def _look_on_disk(self, small: bytes) -> None:
         self.kept.played(small)
@@ -399,12 +413,15 @@ class CoverFinder:
             if original:
                 log.info("Found the original of a cover of %d x %d in %.1f s", image.width(), image.height(), took)
                 self.kept.put(small, original)
-            elif self._latest != wanted:
-                again = 0.0                                          # skipped: look when it comes back
+            elif self._is_over(wanted):
+                again = 0.0                                          # look when it comes back
             else:
                 log.info("No original for a cover of %d x %d after %.1f s%s", image.width(), image.height(), took,
                          ": network trouble" if offline else "")
-                again = time.monotonic() + RETRY_AFTER if offline else again
+                if offline:
+                    failures = self._failures.get(wanted, 0)
+                    self._remember(self._failures, wanted, failures + 1)
+                    again = time.monotonic() + RETRY_AFTER * 2 ** min(failures, 10)
         except Exception as e:                                       # its text may contain the title
             log.warning("Looking for a cover failed: %s", type(e).__name__)
         finally:
@@ -421,6 +438,8 @@ class CoverFinder:
         early: Early | None = None
         seen: set[str] = set()
         for together in searches(*wanted[1:]):
+            if self._is_over(wanted):
+                break
             best: tuple[float, Found] | None = None
             for found in _at_once(together):
                 if isinstance(found, Exception):
@@ -430,34 +449,42 @@ class CoverFinder:
                 seen.update(f.small for f in new)
                 if new and early is None:
                     early = Early(new[0].large[0])
-                for like, candidate in self._compared(image, new):
-                    if self._latest != wanted:
+                for result in self._compared(image, new):
+                    if self._is_over(wanted):
                         return b"", offline
+                    if isinstance(result, Exception):
+                        offline |= _is_offline(result)
+                        continue
+                    like, candidate = result
                     if like >= SAME and (best is None or like > best[0]):
                         best = like, candidate
                     if like >= SURE:
                         break
                 if best and best[0] >= SURE:
                     break
-            if best and (original := self._large(image, best[1], early)):
-                return original, offline
+            if best:
+                original, failed = self._large(image, best[1], early)
+                offline |= failed
+                if original:
+                    return original, offline
         return b"", offline
 
     @staticmethod
-    def _compared(image: QImage, candidates: list[Found]) -> Iterator[tuple[float, Found]]:
+    def _compared(image: QImage, candidates: list[Found]) -> Iterator[tuple[float, Found] | Exception]:
         def compare(candidate: Found) -> tuple[float, Found]:
             other = read_image(fetch(candidate.small))
             return (likeness(image, other) if other is not None else 0.0), candidate
-        for result in _at_once(lambda c=c: compare(c) for c in candidates):
-            if not isinstance(result, Exception):
-                yield result
+        return _at_once(lambda c=c: compare(c) for c in candidates)
 
     @staticmethod
-    def _large(image: QImage, found: Found, early: Early | None) -> bytes:
+    def _large(image: QImage, found: Found, early: Early | None) -> tuple[bytes, bool]:
+        """(the picture or empty, whether network trouble may be why)"""
+        offline = False
         for address in found.large:
             try:
                 data = early.result() if early and early.address == address else fetch(address)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as e:
+                offline |= _is_offline(e)
                 continue
             large = read_image(data)
             if large is None:
@@ -465,5 +492,5 @@ class CoverFinder:
             whole = _without_bars(large) if VIDEO.match(address) else large    # YouTube's smaller sizes have bars
             if (min(whole.width(), whole.height()) > min(image.width(), image.height()) * 1.3
                     and likeness(image, whole) >= SAME):
-                return data if whole.size() == large.size() else _file(whole)
-        return b""
+                return (data if whole.size() == large.size() else _file(whole)), offline
+        return b"", offline

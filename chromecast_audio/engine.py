@@ -889,6 +889,7 @@ class Engine:
             self._retry_at = time.monotonic() + APPLY_SETTLE
         elif self._screen is not None and new_screen is not None and new_screen != old_screen:
             log.info("Switching the screen on the fly: %s", new_screen)
+            self._power.hold(screen=bool(new.get("screen")))
             self._screen.apply(new_screen)
             _w, _h, fps, bitrate = self._plan(new_screen, self._answer)
             self._transport.allow_bitrate(bitrate * PACE_HEADROOM)
