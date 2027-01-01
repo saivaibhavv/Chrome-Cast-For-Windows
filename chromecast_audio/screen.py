@@ -114,6 +114,12 @@ class ScreenOptions:
     ignore_limits: bool = False         # send what was chosen even if the device says it shows less
 
 
+# Shown on a TV that only gets the sound: a card drawn by the app (ui/now_playing_card.py), never the screen. 720p: its
+# background is soft anyway, and the PC and the TV must have time left for the sound.
+NOW_PLAYING_SOURCE = "now-playing"
+NOW_PLAYING = ScreenOptions(source=NOW_PLAYING_SOURCE, height=720)
+
+
 # ----------------------------------------------------------------- sizing
 def _even(n: float) -> int:
     return max(2, int(n) // 2 * 2)
@@ -574,9 +580,10 @@ class ScreenMirror:
 
     def __init__(self, sender: CastStreamingSender, codec: str, width: int, height: int,
                  fps: int = SCREEN_FPS, bitrate: int = 8_000_000, options: ScreenOptions | None = None,
-                 audio: CastStreamingSender | None = None, timeline: Timeline | None = None):
+                 audio: CastStreamingSender | None = None, timeline: Timeline | None = None, card=None):
         """``audio``: the sound's stream; trouble there also lowers the picture quality. ``timeline``: shared
-        with the sound, so both play in step."""
+        with the sound, so both play in step. ``card``: draws the Now Playing picture (NowPlayingCard)."""
+        self.card = card
         self.timeline = timeline or Timeline()
         self.sender = sender
         self.audio = audio
@@ -743,15 +750,37 @@ class ScreenMirror:
             else:
                 next_at = time.perf_counter()         # running behind: don't try to catch up
 
+    def _card_frames(self):
+        """The Now Playing picture, drawn for each moment; less often while nothing in it moves."""
+        if self.card is None:
+            raise RuntimeError("nothing to draw the Now Playing picture")
+        self.card.start()
+        try:
+            next_at = time.perf_counter()
+            while not self._stop.is_set() and not self._reopen.is_set():
+                yield av.VideoFrame.from_ndarray(self.card.picture(self.width, self.height), format="bgra")
+                next_at += 1.0 / self.current_fps if self.card.moving else 0.2
+                wait = next_at - time.perf_counter()
+                if wait > 0:
+                    time.sleep(wait)
+                else:
+                    next_at = time.perf_counter()     # running behind: don't try to catch up
+        finally:
+            self.card.stop()
+
     def _capture_loop(self) -> None:
         failures = 0
         while not self._stop.is_set():
             frames = None
             moved = False
+            display = None
             try:
                 hwnd = window_id(self.options.source)
                 self.nothing_to_show = False
-                if hwnd is not None:
+                if self.options.source == NOW_PLAYING_SOURCE:        # if this fails, black: never the display
+                    log.info("Showing what's playing")
+                    frames = self._card_frames()
+                elif hwnd is not None:
                     log.info("Capturing window %d", hwnd)
                     frames = self._window_frames(hwnd)
                 else:
@@ -761,7 +790,7 @@ class ScreenMirror:
                 for frame in frames:
                     if self._stop.is_set() or self._reopen.is_set():
                         break
-                    if hwnd is None and time.perf_counter() >= check_at:
+                    if display is not None and time.perf_counter() >= check_at:
                         # Neither way of capturing notices by itself: it would go on showing the old area.
                         check_at = time.perf_counter() + DISPLAY_CHECK_EVERY
                         now = list_displays()[0]
@@ -778,6 +807,8 @@ class ScreenMirror:
                 if failures in (1, 20):
                     log.warning("Screen capture interrupted: %s", e)
                 self.error = str(e)
+                if self.options.source == NOW_PLAYING_SOURCE:        # the last picture may be of the screen
+                    self._put_latest((self._blank(), time.perf_counter()))
             finally:
                 if frames is not None:
                     frames.close()

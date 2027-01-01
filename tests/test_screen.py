@@ -1,6 +1,8 @@
 """Screen sizing, layout, sources, adaptive quality and the video encoders (no network needed)."""
 
+import threading
 import time
+import types
 
 import av
 import numpy as np
@@ -528,3 +530,40 @@ def test_gpu_capture_failure_falls_back_to_gdi(monkeypatch):
     assert next(frames) == "gdi frame"
     frames.close()
     assert container.closed
+
+
+class FakeCard:
+    moving = True
+    running = False
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+    def picture(self, width, height):
+        assert self.running
+        return np.full((height, width, 4), 7, np.uint8)
+
+
+def test_the_now_playing_picture_is_sent_and_its_card_stopped():
+    card = FakeCard()
+    m = sc.ScreenMirror(object(), "vp8", 320, 180, options=sc.NOW_PLAYING, card=card)
+    got = []
+    m._put_latest = lambda item: (got.append(item[0]), m._stop.set())
+    m._capture_loop()
+    assert got[0].to_ndarray()[0, 0, 0] == 7 and not card.running
+
+
+@pytest.mark.parametrize("card", [None, types.SimpleNamespace(start=lambda: 1 / 0, stop=lambda: None)])
+def test_now_playing_never_turns_into_the_display(monkeypatch, card):
+    """Nobody agreed to show the screen, nor to leave its last picture on the TV after sharing it."""
+    monkeypatch.setattr(sc, "RECOVER_AFTER", 0.01)
+    m = sc.ScreenMirror(object(), "vp8", 1280, 720, options=sc.NOW_PLAYING, card=card)
+    monkeypatch.setattr(m, "_desktop_frames", lambda: pytest.fail("captured the whole screen"))
+    sent = []
+    monkeypatch.setattr(m, "_put_latest", lambda item: sent.append(item[0]))
+    threading.Timer(0.2, m._stop.set).start()
+    m._capture_loop()
+    assert m.error and sent and all(_is_black(frame) for frame in sent)

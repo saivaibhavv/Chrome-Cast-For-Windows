@@ -721,3 +721,118 @@ def test_giving_up_on_a_connection_reports_the_real_reason(monkeypatch, cancelle
         discovery.connect(str(uuid), timeout=0.3, cancelled=lambda: cancelled)
     assert type(raised.value).__name__ == error and "join" not in str(raised.value)
     assert made[0].socket_client.stop.is_set()
+
+
+# ------------------------------------------------------------------------------------- Now Playing
+def card_engine(tmp_path, monkeypatch):
+    """Casting the sound to a TV, which shows what's playing."""
+    eng = casting_engine(tmp_path, monkeypatch)
+    eng.card = types.SimpleNamespace(hear=lambda *a: None, prepare=lambda: None)
+    eng._opts.update(screen=None, now_playing=True)
+    eng._screen.width, eng._screen.height = 1280, 720
+    eng._delay = eng._delay_for(eng._opts)
+    eng._video_sender = FakeSender()
+    return eng
+
+
+def test_a_tv_shows_whats_playing_unless_the_screen_is_shared(tmp_path, monkeypatch, pc):
+    from chromecast_audio.screen import NOW_PLAYING, ScreenOptions
+
+    eng = card_engine(tmp_path, monkeypatch)
+    screen = ScreenOptions()
+    assert eng._picture(eng._opts) is NOW_PLAYING
+    assert eng._picture({**eng._opts, "screen": screen}) is screen
+    assert eng._picture({**eng._opts, "now_playing": False}) is None
+    assert eng._delay == 300 and "what's playing" in eng._casting_message()
+    monkeypatch.setattr(engine_module, "screen_height_limit", lambda: 480)
+    assert eng._plan(NOW_PLAYING, None)[:3] == (1280, 720, 30), "the PC's own screen doesn't matter"
+    eng.card = None
+    assert eng._picture(eng._opts) is None
+
+
+def test_a_speaker_keeps_its_short_delay(tmp_path, monkeypatch, pc):
+    eng = card_engine(tmp_path, monkeypatch)
+    eng._screen = eng._video_sender = None
+    eng._send_sound_only()
+    assert eng._picture(eng._opts) is None and eng._delay_for(eng._opts) == 200
+    assert "no screen" not in eng._casting_message(), "nobody asked to show one"
+
+
+def test_switching_the_card_off_and_on_takes_a_new_stream(tmp_path, monkeypatch, pc):
+    eng = card_engine(tmp_path, monkeypatch)
+    eng._do_update({"now_playing": False})
+    assert eng._retry_at
+    eng._retry_at, eng._screen, eng._card_dropped = 0.0, None, True
+    eng._do_update({"now_playing": True})
+    assert eng._retry_at and eng._picture(eng._opts) is not None, "switched on by hand: it gets another try"
+
+
+def test_sharing_the_screen_replaces_the_card(tmp_path, monkeypatch, pc):
+    from chromecast_audio.screen import ScreenOptions
+
+    eng = card_engine(tmp_path, monkeypatch)
+    held = []
+    eng._power = types.SimpleNamespace(hold=lambda screen: held.append(screen), release=lambda: None)
+    eng._do_update({"screen": ScreenOptions(height=720)})
+    assert not eng._retry_at and eng._screen.applied[-1].source == "display:primary", "the same size: switches live"
+    eng._do_update({"screen": None})
+    assert held == [True, False], "a display that is shown must stay on"
+    eng._do_update({"screen": ScreenOptions(height=1080)})
+    assert eng._retry_at
+
+
+def test_the_card_never_costs_the_sound(tmp_path, monkeypatch, pc):
+    eng = card_engine(tmp_path, monkeypatch)
+    eng._picture_trouble()
+    assert eng._picture(eng._opts) is not None
+    eng._picture_trouble()
+    assert eng._picture(eng._opts) is None and eng._delay_for(eng._opts) == 200
+    eng._codec = "h264"
+    eng._stream_started = time.monotonic()
+    eng._picture_trouble()                                   # the old stream still winds down: no screen options
+
+
+def test_a_tv_too_slow_for_the_smallest_card_gets_the_sound_alone(tmp_path, monkeypatch, pc):
+    eng = card_engine(tmp_path, monkeypatch)
+    assert eng._lighten_picture() and eng._cap == (480, 30)
+    eng._screen.height = 480
+    assert eng._lighten_picture() and eng._picture(eng._opts) is None
+
+
+@pytest.mark.parametrize("sound_works", [True, False])
+def test_a_stream_refused_with_the_card_is_tried_without_it(tmp_path, monkeypatch, pc, sound_works):
+    eng = card_engine(tmp_path, monkeypatch)
+    tried = []
+
+    def negotiate():
+        tried.append(eng._picture(eng._opts))
+        if tried[-1] or not sound_works:
+            raise RuntimeError("refused")
+
+    monkeypatch.setattr(eng, "_negotiate_stream", negotiate)
+    if sound_works:
+        eng._negotiate()
+    else:
+        with pytest.raises(RuntimeError):
+            eng._negotiate()
+    assert tried[0] and tried[1] is None
+    assert eng._card_dropped == sound_works, "if the sound fails too, the picture wasn't the reason"
+
+
+def test_the_pc_screen_may_sleep_while_the_card_is_shown(tmp_path, monkeypatch, pc):
+    eng = card_engine(tmp_path, monkeypatch)
+    held = []
+    eng._close_streams = lambda: None
+    eng._power = types.SimpleNamespace(hold=lambda screen: held.append(screen), release=lambda: None)
+    with pytest.raises(TimeoutError):
+        eng._negotiate_stream()
+    assert held == [False]
+
+
+def test_the_card_hears_what_is_sent(tmp_path, monkeypatch, pc):
+    eng = card_engine(tmp_path, monkeypatch)
+    heard = []
+    eng.card = types.SimpleNamespace(hear=lambda *a: heard.append(a))
+    eng._measure_level(b"\x00\x40" * 960, 12.5, 44100)
+    at, samples, level, rate = heard[0]
+    assert (at, len(samples), round(level, 2), rate) == (12.5, 960, 0.5, 44100)

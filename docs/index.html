@@ -36,7 +36,7 @@
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "Windows 10, Windows 11 (x64, ARM64)",
   "description": "Casts all Windows audio to Google Cast speakers using native Cast audio mirroring with about 0.2 s delay.",
-  "softwareVersion": "1.6.4",
+  "softwareVersion": "1.7.0",
   "license": "https://opensource.org/licenses/MIT",
   "downloadUrl": "https://github.com/saivaibhavv/Chrome-Cast-For-Windows/releases/latest",
   "screenshot": "https://saivaibhavv.github.io/Chrome-Cast-For-Windows/assets/app-dark.png",
@@ -71,7 +71,7 @@
       "name": "How much delay is there? Can I watch videos?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync and the delay is at least 0.4 s."
+        "text": "About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync. Any picture on the TV, your screen or what's playing, needs a delay of at least 0.3 s."
       }
     },
     {
@@ -79,7 +79,7 @@
       "name": "Can I show my PC's screen on a TV?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on Show my screen to mirror your main screen or one window, with the sound in sync. Speakers just get the sound."
+        "text": "Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on Show my screen to mirror your main screen or one window, with the sound in sync. If you don't, the TV shows the cover and title of what's playing, with visuals that move with the music, in one of three looks. Speakers just get the sound."
       }
     },
     {
@@ -223,7 +223,7 @@
         <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#sliders-horizontal"/></svg></div><h3>Tuned to your network</h3><p>Opus quality from 32 to 320 kbps and a 0.1, 0.2 or 0.4 s buffer.</p></article>
         <article class="card feature reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#download-simple"/></svg></div><h3>Updates itself</h3><p>The installer and portable builds check each download's SHA-256 and install it while not casting. MSI copies tell you.</p></article>
         <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#cpu"/></svg></div><h3>Native on ARM</h3><p>Separate x64 and ARM64 builds, so Snapdragon PCs don't run it under emulation.</p></article>
-        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted. It goes online only to check GitHub for updates and download them, and you can turn automatic checks off.</p></article>
+        <article class="card feature wide reveal"><div class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#lock-key"/></svg></div><h3>Private by design</h3><p>No account, cloud or telemetry. Audio stays on your network, AES-128 encrypted. It goes online only to get updates from GitHub and to find the original cover of a song shown on your TV (its title and artist are then looked up at YouTube and Apple). You can turn off both.</p></article>
       </div>
     </div>
   </section>
@@ -259,6 +259,7 @@
           <div class="tabpanel" role="tabpanel" id="panel-screen" aria-labelledby="tab-screen" hidden>
             <p class="hint">Show this PC's screen on a TV or set-top box.</p>
             <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#monitor"/></svg></span><span class="text"><b>Show my screen</b><small>Puts your PC's screen on a TV or set-top box, with the sound. Not for speakers.</small></span><span class="switch"><input type="checkbox" role="switch"><span></span></span></label>
+            <label class="row"><span class="icon-tile"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#monitor"/></svg></span><span class="text"><b>Show what's playing</b><small>While your screen isn't shown, a TV shows the cover and the title, and moves with the music.</small></span><span class="switch"><input type="checkbox" role="switch" checked><span></span></span></label>
             <fieldset><legend>Resolution</legend><div class="chips"><label class="chip"><input type="radio" name="res" checked><span>Auto</span></label><label class="chip"><input type="radio" name="res"><span>480p</span></label><label class="chip"><input type="radio" name="res"><span>720p</span></label><label class="chip"><input type="radio" name="res"><span>1080p</span></label><label class="chip"><input type="radio" name="res"><span>1440p</span></label><label class="chip"><input type="radio" name="res"><span>4K</span></label></div></fieldset>
             <fieldset><legend>Fit</legend><div class="choices"><label class="choice"><input type="radio" name="fit" checked><span><b>Fit</b><small>All visible</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label><label class="choice"><input type="radio" name="fit"><span><b>Fill</b><small>Crops edges</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label><label class="choice"><input type="radio" name="fit"><span><b>Stretch</b><small>Distorts</small></span><span class="tick" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></span></label></div></fieldset>
             <fieldset><legend>Edge margin</legend><div class="chips"><label class="chip"><input type="radio" name="margin" checked><span>Off</span></label><label class="chip"><input type="radio" name="margin"><span>2%</span></label><label class="chip"><input type="radio" name="margin"><span>3%</span></label><label class="chip"><input type="radio" name="margin"><span>4%</span></label><label class="chip"><input type="radio" name="margin"><span>5%</span></label><label class="chip"><input type="radio" name="margin"><span>6%</span></label><label class="chip"><input type="radio" name="margin"><span>8%</span></label><label class="chip"><input type="radio" name="margin"><span>10%</span></label></div></fieldset>
@@ -384,8 +385,8 @@
       <div class="faq">
         <details class="acc reveal"><summary>How do I cast my whole PC's sound to a Google Home or Nest speaker?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Install the app, choose your speaker and select <strong>Start casting</strong>. Everything your PC plays now comes out of that speaker.</div></div></details>
         <details class="acc reveal"><summary>Does it work with Spotify, games and video players?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes. It casts the output of Windows itself, so any app that makes sound works, with no casting support needed in the app.</div></div></details>
-        <details class="acc reveal"><summary>How much delay is there? Can I watch videos?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync and the delay is at least 0.4 s.</div></div></details>
-        <details class="acc reveal"><summary>Can I show my PC's screen on a TV?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on <strong>Show my screen</strong> to mirror your main screen or one window, with the sound in sync. Speakers just get the sound.</div></div></details>
+        <details class="acc reveal"><summary>How much delay is there? Can I watch videos?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>About 0.1 to 0.4 seconds, depending on the Delay setting. It's unnoticeable for music. If you watch video on the PC while casting only the sound, choose 0.1 s; a small offset may remain. With Show my screen on, picture and sound stay in sync. Any picture on the TV, your screen or what's playing, needs a delay of at least 0.3 s.</div></div></details>
+        <details class="acc reveal"><summary>Can I show my PC's screen on a TV?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes, on a TV or set-top box such as Chromecast with Google TV. Turn on <strong>Show my screen</strong> to mirror your main screen or one window, with the sound in sync. If you don't, the TV shows the cover and title of what's playing, with visuals that move with the music, in one of three looks. Speakers just get the sound.</div></div></details>
         <details class="acc reveal"><summary>Which devices are supported?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Google Cast devices that accept Chrome tab casting: Google Home and Nest speakers and displays, Chromecast, Chromecast with Google TV, and TVs, soundbars and speakers with Chromecast built-in. Speaker groups are listed too.</div></div></details>
         <details class="acc reveal"><summary>Does it work on Windows on ARM?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>Yes. There are native ARM64 builds for Snapdragon and Copilot+ PCs.</div></div></details>
         <details class="acc reveal"><summary>Do I need Chrome or a Google account?<svg class="i" aria-hidden="true"><use href="assets/icons.svg#caret-down"/></svg></summary><div class="acc-body"><div>No. The app talks to the speaker directly over your local network.</div></div></details>

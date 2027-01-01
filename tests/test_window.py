@@ -510,3 +510,34 @@ def test_a_wrong_clock_does_not_stop_update_checks(win, monkeypatch):
     win.settings.update(update_checked=time.time() + 10**8)      # checked "in three years"
     win._auto_check()
     assert checks == [True]
+
+
+def test_show_whats_playing_is_saved_and_sent_to_the_engine(win, monkeypatch):
+    sent = []
+    monkeypatch.setattr(win.engine, "start", lambda *a, **k: sent.append(k["now_playing"]))
+    monkeypatch.setattr(win.engine, "update", lambda **k: sent.append(k["now_playing"]))
+    win.engine.speakers = lambda: [speaker("TV", "a")]
+    win._update_speakers()
+    win._start()
+    win._on_event("state", {"state": "casting", "message": "Casting"})
+    win.playing_switch.setChecked(False)
+    assert win.settings["now_playing"] is False and win._apply_timer.isActive()
+    win._apply_live()
+    assert sent == [True, False]
+
+
+def test_the_look_on_the_tv_is_saved_and_changes_at_once(win):
+    assert win.now_playing.style == "poster" and win.engine.card is win.now_playing
+    win.style_box.setCurrentIndex(2)
+    assert win.settings["now_playing_style"] == win.now_playing.style == "pulse"
+    win.playing_switch.setChecked(False)
+    assert not win.style_box.isEnabled()
+    win.playing_switch.setChecked(True)
+    assert win.style_box.isEnabled()
+
+
+def test_covers_are_looked_up_online_only_if_allowed(win):
+    finder = win.now_playing.watcher.finder
+    assert finder.allowed is win.settings["find_covers"] is True
+    win.covers_switch.setChecked(False)
+    assert finder.allowed is win.settings["find_covers"] is False

@@ -48,6 +48,7 @@ $common = @(
     "--add-data", "$(Join-Path $root 'assets\icon.ico');assets",
     "--add-data", "$(Join-Path $root 'assets\icon.png');assets",
     "--add-data", "$(Join-Path $root 'assets\picode-logo.png');assets",
+    "--add-data", "$(Join-Path $root 'assets\now-playing.jpg');assets",
     "--add-data", "$(Join-Path $root 'assets\fonts');assets\fonts",
     "--collect-data", "qtawesome",
     "--exclude-module", "tkinter",

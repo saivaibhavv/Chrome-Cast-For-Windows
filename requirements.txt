@@ -8,4 +8,9 @@ numpy==2.5.5
 comtypes==1.5.1
 pycaw==20260927
 PySide6-Essentials==6.12.1
+winrt-runtime==4.2.1
+winrt-Windows.Foundation==4!10.0.28000.3231
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231
+winrt-Windows.Media.Control==4!10.0.28000.3231
+winrt-Windows.Storage.Streams==4!10.0.28000.3231
 qtawesome==1.4.2
